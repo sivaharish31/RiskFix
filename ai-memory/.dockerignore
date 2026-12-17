@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.pyc
+.env
+.env.*
+demo-data/
+requirements-dev.txt
+spike_hindsight.py
+bootstrap_bank.py
+e2e_demo.py
+README.md

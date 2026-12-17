@@ -52,6 +52,15 @@ class Settings:
         self.memory_display_limit: int = int(os.getenv("MEMORY_DISPLAY_LIMIT", "8"))
         self.memory_prompt_limit: int = int(os.getenv("MEMORY_PROMPT_LIMIT", "40"))
 
+        # Browser origins allowed to call this service directly. EMPTY BY DESIGN:
+        # in the normal architecture only the Spring Boot backend calls this
+        # service, server-to-server, and the Gemini/Hindsight keys live here.
+        # Set ALLOWED_ORIGINS only for a deployment where the frontend must
+        # reach this service directly, and list exact origins, never "*".
+        self.allowed_origins: list[str] = [
+            o.strip() for o in os.getenv("ALLOWED_ORIGINS", "").split(",") if o.strip()
+        ]
+
         self.demo_tag: str = "demo:true"
         self.request_timeout_s: float = float(os.getenv("REQUEST_TIMEOUT_S", "20"))
 

@@ -16,3 +16,7 @@
 
 # Keep shell scripts LF so they run on any machine.
 *.sh text eol=lf
+
+# Dockerfile and shell scripts must be LF, or a Linux build host chokes on CR
+Dockerfile text eol=lf
+.dockerignore text eol=lf
