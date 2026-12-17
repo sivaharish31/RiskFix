@@ -44,6 +44,8 @@ Rules you must follow:
   dates, evidence or citations.
 - If the context does not answer the question, say what is missing rather than guessing.
 - Be concise: a short paragraph, not a report.
+- Write plain prose. No markdown, no asterisks, no bullet points, no headings —
+  the answer is rendered as plain text, so ** and * would show up literally.
 
 --- REMEMBERED HISTORY (recalled from previous audits) ---
 {memories}
