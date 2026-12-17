@@ -1,0 +1,200 @@
+"""RiskFix AI & Memory service.
+
+Serves the Layer 2 API from docs/API-CONTRACT.md on port 8000.
+Consumed by the Spring Boot backend only — never exposed to the browser, because
+the Gemini and Hindsight keys live here.
+"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Query, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+
+from .answering import answer_question
+from .config import settings
+from .extraction import extract_from_text
+from .gemini import GeminiError, gemini_reachable
+from .ingestion import retain_document
+from .memory import close_client, hindsight_reachable, list_recent, search_memories
+from .models import (
+    AnswerRequest,
+    AnswerResponse,
+    ErrorResponse,
+    ExtractRequest,
+    ExtractResponse,
+    HealthResponse,
+    MemoryItem,
+    RetainRequest,
+    RetainResponse,
+)
+from .stubs import stub_memories
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)-7s %(name)s | %(message)s",
+)
+log = logging.getLogger("riskfix.ai")
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    log.info(
+        "RiskFix AI & Memory starting | bank=%s | stubs=%s",
+        settings.hindsight_bank_id,
+        settings.safe_summary()["stubs"],
+    )
+    yield
+    close_client()
+
+
+app = FastAPI(
+    lifespan=lifespan,
+    title="RiskFix AI & Memory Service",
+    version="0.1.0",
+    description=(
+        "Gemini extraction and Hindsight persistent memory for the RiskFix "
+        "compliance agent. Internal service — not public."
+    ),
+)
+
+
+# --------------------------------------------------------------------------
+# Errors — every failure returns the contract's {error, message, retryable}
+# --------------------------------------------------------------------------
+@app.exception_handler(GeminiError)
+async def gemini_error_handler(_: Request, exc: GeminiError) -> JSONResponse:
+    log.warning("GeminiError: %s", exc)
+    return JSONResponse(
+        status_code=502 if exc.retryable else 400,
+        content=ErrorResponse(
+            error="EXTRACTION_FAILED",
+            message=str(exc),
+            retryable=exc.retryable,
+        ).model_dump(),
+    )
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error_handler(
+    _: Request, exc: RequestValidationError
+) -> JSONResponse:
+    """FastAPI returns {detail: [...]} by default; the contract says every
+    non-2xx uses {error, message, retryable}. Member 2 parses that shape."""
+    problems = "; ".join(
+        f"{'.'.join(str(part) for part in err.get('loc', ()))}: {err.get('msg', '')}"
+        for err in exc.errors()
+    )
+    return JSONResponse(
+        status_code=422,
+        content=ErrorResponse(
+            error="INVALID_REQUEST",
+            message=problems or "Request body failed validation",
+            retryable=False,
+        ).model_dump(),
+    )
+
+
+@app.exception_handler(Exception)
+async def unhandled_error_handler(_: Request, exc: Exception) -> JSONResponse:
+    log.exception("Unhandled error")
+    return JSONResponse(
+        status_code=500,
+        content=ErrorResponse(
+            error="INTERNAL_ERROR",
+            message=str(exc) or "Unexpected error in the AI & Memory service",
+            retryable=True,
+        ).model_dump(),
+    )
+
+
+# --------------------------------------------------------------------------
+# Health
+# --------------------------------------------------------------------------
+@app.get("/health", response_model=HealthResponse)
+def health() -> HealthResponse:
+    """Liveness and dependency check. Reports no secrets."""
+    # Report real dependency state. Do NOT let stub mode mask an unreachable
+    # dependency — the backend proxies this to the dashboard, and a green light
+    # that means "stubbed" instead of "working" is worse than a red one.
+    gemini_ok = gemini_reachable()
+    hindsight_ok = hindsight_reachable()
+    stubbed = settings.stub_extraction or settings.stub_memory or settings.stub_answer
+    if gemini_ok and hindsight_ok:
+        status = "stubbed" if stubbed else "ok"
+    else:
+        status = "stubbed" if stubbed else "degraded"
+    return HealthResponse(
+        status=status,
+        geminiReachable=gemini_ok,
+        hindsightReachable=hindsight_ok,
+        bankId=settings.hindsight_bank_id,
+        config=settings.safe_summary(),
+    )
+
+
+# --------------------------------------------------------------------------
+# Extraction
+# --------------------------------------------------------------------------
+@app.post("/extract", response_model=ExtractResponse)
+def extract(request: ExtractRequest) -> ExtractResponse:
+    """Extract structured compliance data from extracted document text."""
+    log.info("POST /extract documentId=%s file=%s chars=%d",
+             request.documentId, request.filename, len(request.text))
+    return extract_from_text(request)
+
+
+# --------------------------------------------------------------------------
+# Memory ingestion
+# --------------------------------------------------------------------------
+@app.post("/retain", response_model=RetainResponse)
+def retain(request: RetainRequest) -> RetainResponse:
+    """Write a document's extracted compliance data into Hindsight."""
+    log.info("POST /retain documentId=%s file=%s", request.documentId, request.filename)
+    return retain_document(request)
+
+
+# --------------------------------------------------------------------------
+# Answering
+# --------------------------------------------------------------------------
+@app.post("/answer", response_model=AnswerResponse)
+def answer(request: AnswerRequest) -> AnswerResponse:
+    """Answer a question using recalled memory plus current verified records."""
+    log.info("POST /answer question=%r", request.question[:120])
+    return answer_question(request)
+
+
+# --------------------------------------------------------------------------
+# Memory Center
+# --------------------------------------------------------------------------
+@app.get("/memory/recent", response_model=list[MemoryItem])
+def memory_recent(limit: int = Query(default=20, ge=1, le=100)) -> list[MemoryItem]:
+    """Recent memories, for the Memory Center screen."""
+    if settings.stub_memory:
+        return stub_memories()[:limit]
+    return list_recent(limit=limit)
+
+
+@app.get("/memory/search", response_model=list[MemoryItem])
+def memory_search(
+    q: str = Query(min_length=1, description="Search query"),
+    limit: int = Query(default=20, ge=1, le=100),
+) -> list[MemoryItem]:
+    """Search the agent's memory. Returns [] when nothing matches — never padded."""
+    if settings.stub_memory:
+        needle = q.lower()
+        return [m for m in stub_memories() if needle in m.text.lower()][:limit]
+    return search_memories(q, limit=limit)
+
+
+@app.get("/")
+def root() -> dict[str, object]:
+    return {
+        "service": "RiskFix AI & Memory",
+        "docs": "/docs",
+        "contract": "docs/API-CONTRACT.md",
+        "stubs": settings.safe_summary()["stubs"],
+    }
