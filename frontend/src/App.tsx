@@ -2,13 +2,15 @@
 import { useEffect, useRef, useState, useCallback, type FormEvent } from "react";
 import { AnimatePresence, motion, useInView } from "framer-motion";
 import {
-  Activity, AlertTriangle, ArrowUpRight, Bot, Brain, Check,
+  Activity, AlertTriangle, ArrowLeft, ArrowUpRight, Bot, Brain, Check,
   ChevronRight, CircleHelp, Clock3, Database, FileSearch,
   FileText, LayoutDashboard, LockKeyhole, Menu,
   MoreHorizontal, Plus, RefreshCw, Search, Send, Shield,
   ShieldAlert, ShieldCheck, Sparkles, TrendingUp, Upload, X
 } from "lucide-react";
 import { RiskShield3D } from "./components/RiskShield3D";
+import { SceneBackground } from "./components/SceneBackground";
+import { LandingPage } from "./components/LandingPage";
 import "./App.css";
 
 const API = "http://localhost:8080";
@@ -199,6 +201,7 @@ function App() {
   const [notice, setNotice] = useState("");
   const [memoryItems, setMemoryItems] = useState<MemoryItem[]>([]);
   const [overviewLoaded, setOverviewLoaded] = useState(false);
+  const [mode, setMode] = useState<"landing" | "app">("landing");
   const fileRef = useRef<HTMLInputElement>(null);
   const chatEndRef = useRef<HTMLDivElement>(null);
 
@@ -256,6 +259,10 @@ function App() {
   useEffect(() => {
     if (page === "overview") setOverviewLoaded(true);
   }, [page]);
+
+  useEffect(() => {
+    window.scrollTo({ top: 0 });
+  }, [mode]);
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -372,15 +379,28 @@ function App() {
   function renderOverview() {
     return (
       <motion.div variants={staggerContainer} initial="hidden" animate="visible">
-        <motion.div variants={fadeUp} className="welcome-row">
-          <div>
-            <div className="eyebrow">WORKSPACE / OVERVIEW</div>
-            <h1>Risk intelligence, <span>in focus.</span></h1>
-            <p className="muted">Your organisation's audit and compliance picture at a glance.</p>
+        {/* Cinematic hero */}
+        <motion.div variants={fadeUp} className="hero-row">
+          <div className="hero-eyebrow">RISKFIX · AUDIT INTELLIGENCE PLATFORM</div>
+          <h1 className="hero-title">
+            Turn audit evidence<br />
+            <span>into action.</span>
+          </h1>
+          <p className="hero-sub">
+            AI-assisted risk discovery, persistent memory and explainable controls — built for modern audit and compliance teams.
+          </p>
+          <div className="hero-actions">
+            <button className="primary-btn" onClick={() => fileRef.current?.click()}>
+              <Plus size={16} /> Upload evidence
+            </button>
+            <button className="ghost-btn" onClick={() => navigate("findings")}>
+              View risk findings <ArrowUpRight size={15} />
+            </button>
           </div>
-          <button className="primary-btn" onClick={() => fileRef.current?.click()}>
-            <Plus size={17} /> Add document
-          </button>
+          <div className="hero-scroll-cue">
+            <ChevronRight size={12} style={{ transform: "rotate(90deg)" }} />
+            Scroll to explore
+          </div>
         </motion.div>
 
         <div className="overview-grid">
@@ -735,6 +755,27 @@ function App() {
   }
 
   return (
+    <AnimatePresence mode="wait">
+    {mode === "landing" ? (
+      <motion.div
+        key="landing"
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        transition={{ duration: 0.35, ease: "easeOut" as const }}
+        style={{ minHeight: "100vh" }}
+      >
+        <LandingPage onEnterDashboard={() => setMode("app")} />
+      </motion.div>
+    ) : (
+    <motion.div
+      key="app"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: 0.4, ease: "easeOut" as const }}
+    >
+    <SceneBackground />
     <div className="app-shell">
       <aside className={`sidebar ${mobileNav ? "sidebar-open" : ""}`}>
         <div className="brand">
@@ -770,6 +811,9 @@ function App() {
         </div>
 
         <div className="sidebar-bottom">
+          <button className="home-link" onClick={() => setMode("landing")}>
+            <ArrowLeft size={14} /> Landing
+          </button>
           <div className="sidebar-help"><CircleHelp size={17} /><span>Risk intelligence workspace</span></div>
           <div className="profile">
             <div className="profile-avatar">RF</div>
@@ -839,6 +883,9 @@ function App() {
         e.target.value = "";
       }} />
     </div>
+    </motion.div>
+    )}
+    </AnimatePresence>
   );
 }
 
