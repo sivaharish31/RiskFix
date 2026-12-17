@@ -12,6 +12,7 @@ Design notes that matter for the score:
 from __future__ import annotations
 
 import logging
+from datetime import datetime, timezone
 
 from .config import settings
 from .memory import build_tags, retain_memory
@@ -27,6 +28,18 @@ from .stubs import stub_memories
 log = logging.getLogger(__name__)
 
 ORG = "Nexora Technologies"
+
+
+def _audit_period_end(audit_year: int | None) -> datetime | None:
+    """Timestamp a finding at the close of its audit year.
+
+    Hindsight otherwise stamps every memory with today's date, which makes a 2024
+    finding look like it happened during the demo and breaks temporal recall and
+    recurring-finding detection across years.
+    """
+    if not audit_year or audit_year < 1990 or audit_year > 2100:
+        return None
+    return datetime(audit_year, 12, 31, tzinfo=timezone.utc)
 
 
 def _finding_sentence(finding: ExtractedFinding) -> str:
@@ -96,6 +109,7 @@ def retain_document(request: RetainRequest) -> RetainResponse:
             },
             document_id=f"{doc_ref}:finding:{finding.code}",
             context=f"Audit finding extracted from {request.filename}",
+            timestamp=_audit_period_end(finding.auditYear),
         )
         if memory_id:
             memory_ids.append(memory_id)
@@ -111,6 +125,7 @@ def retain_document(request: RetainRequest) -> RetainResponse:
             },
             document_id=f"{doc_ref}:control:{control.code}",
             context=f"Control definition extracted from {request.filename}",
+            timestamp=control.lastReviewedAt,
         )
         if memory_id:
             memory_ids.append(memory_id)
@@ -129,6 +144,7 @@ def retain_document(request: RetainRequest) -> RetainResponse:
             },
             document_id=f"{doc_ref}:evidence:{index}",
             context=f"Evidence observation extracted from {request.filename}",
+            timestamp=evidence.observedAt,
         )
         if memory_id:
             memory_ids.append(memory_id)

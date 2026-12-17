@@ -45,6 +45,13 @@ class Settings:
         self.stub_memory: bool = _flag("STUB_MEMORY", True)
         self.stub_answer: bool = _flag("STUB_ANSWER", True)
 
+        # Hindsight expands one retained fact into many world/observation pairs,
+        # so a single recall can return 70+ near-duplicate memories. The full set
+        # still goes into the prompt (answer quality depends on it); only the list
+        # shown under the answer is trimmed, or the UI becomes a wall of noise.
+        self.memory_display_limit: int = int(os.getenv("MEMORY_DISPLAY_LIMIT", "8"))
+        self.memory_prompt_limit: int = int(os.getenv("MEMORY_PROMPT_LIMIT", "40"))
+
         self.demo_tag: str = "demo:true"
         self.request_timeout_s: float = float(os.getenv("REQUEST_TIMEOUT_S", "20"))
 
@@ -62,6 +69,7 @@ class Settings:
             "hindsightBaseUrl": self.hindsight_base_url,
             "bankId": self.hindsight_bank_id,
             "geminiModel": self.gemini_model,
+            "memoryDisplayLimit": self.memory_display_limit,
             "stubs": {
                 "extraction": self.stub_extraction,
                 "memory": self.stub_memory,

@@ -28,6 +28,7 @@ RULES:
 from __future__ import annotations
 
 import logging
+import re
 from datetime import datetime, timezone
 from typing import Any
 
@@ -132,6 +133,37 @@ def _parse_dt(value: Any) -> datetime:
     return datetime.now(tz=timezone.utc)
 
 
+_METADATA_SUFFIX = re.compile(r"\s*\|\s*(When|Where|Involving)\s*:.*$", re.IGNORECASE)
+
+
+def _dedupe_key(text: str) -> str:
+    """Normalise a memory's text so near-duplicates collapse.
+
+    Hindsight appends structured context ("| When: ... | Where: ...") and often
+    stores the same fact as both a `world` fact and an `observation`. For display
+    those are one thing, not two.
+    """
+    stripped = _METADATA_SUFFIX.sub("", text)
+    return " ".join(stripped.lower().split()).rstrip(".")
+
+
+def dedupe_memories(items: list[MemoryItem]) -> list[MemoryItem]:
+    """Collapse near-duplicates, keeping the highest-ranked of each.
+
+    Relies on recall returning results already ordered by `scores.final`, so the
+    first occurrence of a key is the best one.
+    """
+    seen: set[str] = set()
+    unique: list[MemoryItem] = []
+    for item in items:
+        key = _dedupe_key(item.text)
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        unique.append(item)
+    return unique
+
+
 def _as_memory_type(raw: Any) -> MemoryType:
     try:
         return MemoryType(str(raw or "experience").lower())
@@ -190,6 +222,7 @@ def retain_memory(
     document_id: str | None = None,
     context: str | None = None,
     update_mode: str | None = None,
+    timestamp: datetime | str | None = None,
 ) -> str | None:
     """Store one memory. Returns our document_id reference, or None on failure.
 
@@ -219,6 +252,11 @@ def retain_memory(
         kwargs["context"] = context
     if update_mode:
         kwargs["update_mode"] = update_mode
+    if timestamp is not None:
+        # Without this Hindsight stamps the memory with today's date, which makes
+        # every 2024 finding look like it happened during the demo. Audit year is
+        # the whole point of recurring-finding detection.
+        kwargs["timestamp"] = timestamp
 
     try:
         response = client.retain(**kwargs)
@@ -280,8 +318,14 @@ def recall_memories(
     results = getattr(response, "results", None) or []
     items = [_recall_result_to_item(result) for result in results]
     found = [item for item in items if item.text]
-    log.info("recall(%r) -> %d memories", query[:80], len(found))
-    return found
+    deduped = dedupe_memories(found)
+    log.info(
+        "recall(%r) -> %d results, %d after dedupe",
+        query[:80],
+        len(found),
+        len(deduped),
+    )
+    return deduped
 
 
 def list_recent(limit: int = 20) -> list[MemoryItem]:
@@ -303,7 +347,7 @@ def list_recent(limit: int = 20) -> list[MemoryItem]:
         return []
 
     items = [_list_item_to_item(item) for item in (getattr(response, "items", None) or [])]
-    found = [item for item in items if item.text]
+    found = dedupe_memories([item for item in items if item.text])
     found.sort(key=lambda item: item.createdAt, reverse=True)
     return found[:limit]
 

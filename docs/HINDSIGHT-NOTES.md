@@ -174,6 +174,56 @@ Also present and potentially useful: `reflect()` (reason over memory, accepts a
 `response_schema`), mental models, directives, knowledge banks and `retain_batch()`.
 `reflect()` is worth a look for recurring-finding detection.
 
+## Learned from the first live run (all stubs off)
+
+Confirmed working end to end on 2026-12-17: Gemini extraction, Hindsight retain,
+recall, and answer synthesis. Four things worth knowing before you touch this code.
+
+### 1. Disposition traits are 1-5, not 1-10
+
+`DispositionTraits` validates `Ge(1), Le(5)`. Passing 8 returns a bare
+`HTTP 422 - message='unknown'` with no field name, which is hard to diagnose.
+The bank is created with skepticism 5, literalism 5, empathy 1 — skepticism matters
+here, because an auditor must not treat *recorded as remediated* as *evidence verified*.
+
+### 2. One retained fact becomes many memories
+
+Hindsight rewrites what you retain into structured facts and stores most things
+**twice** — once as a `world` fact and once as an `observation`, often with a
+`| When: ... | Where: ...` suffix. 16 retained items became 62 memories, and a single
+recall returned **73 results**.
+
+Consequences:
+- `memoriesUsed` must be deduped and capped or the UI is a wall of near-identical text.
+  `dedupe_memories()` strips the structured suffix and collapses duplicates;
+  `MEMORY_DISPLAY_LIMIT` (default 8) caps what the UI sees, while
+  `MEMORY_PROMPT_LIMIT` (default 40) is what the model sees. Answer quality depends on
+  the wide set; the UI depends on the narrow one.
+- Recall results arrive already ranked by `scores.final`, so "first occurrence wins"
+  is the correct dedupe rule.
+
+### 3. You must pass `timestamp` on retain
+
+Without it every memory is stamped with today's date, so a 2024 finding looks like it
+happened during the demo and cross-year detection cannot work. Findings are stamped at
+the close of their audit year; controls and evidence use `lastReviewedAt` / `observedAt`
+where the document states one. After this fix the bank held memories stamped 2024 and
+2025, including exact dates Hindsight extracted from the text (e.g. 2025-10-14).
+
+### 4. `document_id` upsert works
+
+Re-ingesting the same two documents rewrote 16 memories rather than adding 16 more.
+Re-upload is therefore safe during a demo.
+
+### Gemini extraction notes
+
+- Returns `null` rather than guessing when a document does not state a field — the 2024
+  audit yields no `evidenceStatus`, the 2025 report yields no `severity`. The backend
+  must merge records by `code` across documents rather than expecting one complete row.
+- It returns **partial dates** ("2025-08" for "August 2025"). Strict parsing rejected
+  those and silently dropped a real evidence record; `models.py` now widens a partial
+  date to the start of the stated month or year, while still rejecting actual garbage.
+
 ## Not yet checked
 
 `/oss/sdks/go`, `/oss/developer/configuration`, the memory-banks and sessions endpoint docs,

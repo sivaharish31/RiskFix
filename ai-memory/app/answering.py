@@ -149,9 +149,15 @@ def answer_question(request: AnswerRequest) -> AnswerResponse:
         budget="mid",
     )
 
+    # The model sees the broad set (answer quality depends on it); the UI gets a
+    # trimmed, deduped list, because 70+ near-identical entries under an answer
+    # reads as noise rather than as precision.
+    prompt_memories = memories[: settings.memory_prompt_limit]
+    display_memories = memories[: settings.memory_display_limit]
+
     prompt = ANSWER_PROMPT.format(
         org="Nexora Technologies",
-        memories=_format_memories(memories),
+        memories=_format_memories(prompt_memories),
         records=_format_records(request.records),
         question=request.question,
     )
@@ -164,14 +170,20 @@ def answer_question(request: AnswerRequest) -> AnswerResponse:
 
     elapsed_ms = int((time.perf_counter() - started) * 1000)
     log.info(
-        "Answered in %dms using %d recalled memories", elapsed_ms, len(memories)
+        "Answered in %dms | recalled=%d prompt=%d shown=%d",
+        elapsed_ms,
+        len(memories),
+        len(prompt_memories),
+        len(display_memories),
     )
 
     return AnswerResponse(
         answer=answer,
         # Honest: empty recall means usedMemory is false. Never pad this.
         usedMemory=bool(memories),
-        memoriesUsed=memories,
+        memoriesUsed=display_memories,
+        # Chips come from the full recalled set, so a cited code is not dropped
+        # just because its memory fell below the display cut.
         records=_source_records(memories, request.records),
         latencyMs=elapsed_ms,
     )

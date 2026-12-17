@@ -9,7 +9,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from enum import Enum
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 # --------------------------------------------------------------------------
@@ -51,6 +51,36 @@ class MemoryType(str, Enum):
 
 
 # --------------------------------------------------------------------------
+# Partial-date handling
+# --------------------------------------------------------------------------
+def _coerce_partial_date(value: object) -> object:
+    """Accept the partial dates documents actually contain.
+
+    Audit reports say "August 2025" or "2025", and the model returns "2025-08"
+    or "2025". Strict datetime parsing rejects both, which silently discarded a
+    real evidence record. A partial date is better than no record: widen it to the
+    start of the stated month or year.
+    """
+    if not isinstance(value, str):
+        return value
+    text = value.strip()
+    if len(text) == 7 and text[4] == "-" and text[:4].isdigit():
+        return f"{text}-01"
+    if len(text) == 4 and text.isdigit():
+        return f"{text}-01-01"
+    return text
+
+
+class _PartialDateMixin(BaseModel):
+    """Shared validator for the optional date fields on extracted records."""
+
+    @field_validator("lastReviewedAt", "observedAt", mode="before", check_fields=False)
+    @classmethod
+    def _widen_partial_dates(cls, value: object) -> object:
+        return _coerce_partial_date(value)
+
+
+# --------------------------------------------------------------------------
 # Extraction payloads (Gemini output -> backend)
 # --------------------------------------------------------------------------
 class ExtractedFinding(BaseModel):
@@ -65,7 +95,7 @@ class ExtractedFinding(BaseModel):
     controlCode: str | None = None
 
 
-class ExtractedControl(BaseModel):
+class ExtractedControl(_PartialDateMixin):
     code: str
     name: str
     status: ControlStatus | None = None
@@ -73,7 +103,7 @@ class ExtractedControl(BaseModel):
     evidenceStatus: EvidenceStatus | None = None
 
 
-class ExtractedEvidence(BaseModel):
+class ExtractedEvidence(_PartialDateMixin):
     controlCode: str | None = None
     findingCode: str | None = None
     description: str
