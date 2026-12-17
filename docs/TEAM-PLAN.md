@@ -278,8 +278,10 @@ while you write the real logic. This single move removes the project's worst dep
   `demo:true`. **Tags are visibility scoping in Hindsight** — a memory is only recalled if its
   tags intersect the recall filter, so this scheme is load-bearing, not cosmetic.
 - `metadata` — `severity`, `status`, `auditYear`, `sourceFilename`.
-- Memory type: findings and remediations as `experience`, policy statements as `world`,
-  evidence observations as `observation`.
+- Memory type is **not settable on retain** — Hindsight classifies memories into
+  `world` / `experience` / `observation` itself and we read the type back on recall.
+  Our own classification (finding / remediation / evidence / policy) therefore rides in
+  the `kind:` tag and in metadata.
 
 **Deliverables — `app/recall.py`, `POST /answer`:**
 1. `recall(query=question, bank_id, tags=[...], budget="mid")`.

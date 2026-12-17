@@ -1,0 +1,74 @@
+DEMO DATA - FICTIONAL ORGANISATION - NOT A REAL AUDIT
+
+NEXORA TECHNOLOGIES
+Internal Information Security Audit Report
+Audit Period: 1 January 2026 - 30 November 2026
+Report Issued: 12 December 2026
+Prepared by: Internal Audit Function
+
+-------------------------------------------------------------------------------
+1. SCOPE
+
+This audit re-assessed the information security controls covered by the 2024 audit,
+with particular attention to controls where prior-year findings were reported as
+remediated but evidence had not been independently verified.
+
+-------------------------------------------------------------------------------
+2. FINDINGS
+
+FIND-007 - Backup restoration testing still not evidenced
+Severity: CRITICAL
+Related control: BR-04 (Backup Restoration Testing)
+Status: OPEN
+
+Despite the revised backup testing procedure approved in March 2025, Nexora was again
+unable to produce evidence of a completed restoration test. This is the second
+consecutive audit in which restoration evidence could not be provided; the same gap was
+raised as FIND-002 in the 2024 audit. One restoration test was attempted on 4 May 2026
+but failed after 6 hours without recovering the target database, exceeding the stated
+four-hour recovery time objective. No remediation plan has been produced for the failed
+test. Severity has been raised from HIGH to CRITICAL given the repeat nature of the
+finding and the confirmed test failure.
+
+FIND-008 - Data retention schedules still undocumented for most systems
+Severity: HIGH
+Related control: DR-02 (Data Retention Documentation)
+Status: OPEN
+
+The revised Data Retention Policy drafted in June 2025 was approved on 20 January 2026.
+However, applied retention schedules were evidenced for only 9 of the 19 in-scope
+systems. Ten systems, including two that store customer personal data, still have no
+applied schedule. This repeats the substance of FIND-003 from the 2024 audit, where 13
+systems lacked documentation. Progress has been made but the control remains ineffective.
+
+FIND-009 - Privileged access review evidence retained for insufficient period
+Severity: LOW
+Related control: AC-01 (Privileged Access Review)
+Status: OPEN
+
+Quarterly privileged access reviews were performed and signed off for all four quarters
+of the audit period, and the control is operating effectively. However, review records
+are being deleted after 90 days, which is shorter than the two-year evidence retention
+period required by the audit evidence policy. This is an administrative finding and does
+not affect the operating effectiveness of AC-01.
+
+-------------------------------------------------------------------------------
+3. CONTROLS ASSESSED
+
+AC-01  Privileged Access Review          - Operating effectively
+BR-04  Backup Restoration Testing        - Operating ineffectively
+DR-02  Data Retention Documentation      - Operating ineffectively
+AC-07  Multi-Factor Authentication       - Operating effectively
+LOG-03 Security Event Logging            - Operating effectively
+
+-------------------------------------------------------------------------------
+4. INTERNAL AUDIT OPINION
+
+Access management has been sustained since the 2024 audit and AC-01 is now effective.
+Backup recovery assurance has deteriorated: BR-04 has now failed two consecutive audits
+and a restoration test has failed outright. Data retention documentation has improved but
+remains incomplete after two audit cycles.
+
+Repeat findings this cycle: 2 of 3 (FIND-007 repeating FIND-002, FIND-008 repeating FIND-003)
+
+END OF REPORT - DEMO DATA

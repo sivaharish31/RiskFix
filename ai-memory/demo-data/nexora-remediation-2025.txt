@@ -1,0 +1,63 @@
+DEMO DATA - FICTIONAL ORGANISATION - NOT A REAL AUDIT
+
+NEXORA TECHNOLOGIES
+Remediation Status Report - Prior Year Audit Findings
+Reporting Period: 1 January 2025 - 30 November 2025
+Report Issued: 10 December 2025
+Prepared by: Compliance Operations
+
+-------------------------------------------------------------------------------
+1. PURPOSE
+
+This report records progress against the three findings raised in the 2024 Internal
+Information Security Audit, and the current verification state of supporting evidence.
+
+-------------------------------------------------------------------------------
+2. REMEDIATION STATUS
+
+FIND-001 - Inconsistent privileged access reviews
+Related control: AC-01 (Privileged Access Review)
+Status: REMEDIATED
+Evidence: VERIFIED
+
+A formal quarterly privileged access review process was introduced in January 2025.
+Reviews were completed and signed off for Q1, Q2 and Q3 2025. Internal Audit
+independently re-performed the Q3 2025 review on 14 October 2025 and confirmed that
+all 212 privileged accounts were reviewed and that 9 stale accounts were disabled
+within 5 business days. Control AC-01 is assessed as operating effectively.
+
+FIND-002 - Missing backup restoration evidence
+Related control: BR-04 (Backup Restoration Testing)
+Status: IN_PROGRESS
+Evidence: PENDING_VERIFICATION
+
+The backup testing procedure was rewritten and approved on 3 March 2025, and now
+mandates quarterly restoration tests with documented sign-off. However, the first
+restoration test under the new procedure has not yet been evidenced to Internal Audit.
+Operations report that a test was carried out in August 2025, but the test log has not
+been provided and has not been independently verified. The recovery time objective
+therefore remains unverified. Control BR-04 is assessed as requiring further review.
+
+FIND-003 - Incomplete data retention documentation
+Related control: DR-02 (Data Retention Documentation)
+Status: IN_PROGRESS
+Evidence: MISSING
+
+A revised Data Retention Policy covering all 19 in-scope systems was drafted in June
+2025. The policy remains in draft and has not completed the approval workflow; the
+Data Protection Officer's sign-off is outstanding as at the reporting date. No
+evidence of applied retention schedules has been produced for the 13 systems that
+previously lacked documentation. Control DR-02 is assessed as partially effective.
+
+-------------------------------------------------------------------------------
+3. SUMMARY
+
+Findings closed and independently verified:  1 of 3  (FIND-001)
+Findings with remediation recorded but evidence unverified:  1 of 3  (FIND-002)
+Findings with remediation incomplete:  1 of 3  (FIND-003)
+
+Access management has materially improved since the 2024 audit. Backup recovery
+assurance and data retention documentation remain open risks going into the 2026
+audit cycle.
+
+END OF REPORT - DEMO DATA

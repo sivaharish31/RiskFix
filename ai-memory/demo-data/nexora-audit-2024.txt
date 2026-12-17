@@ -1,0 +1,66 @@
+DEMO DATA - FICTIONAL ORGANISATION - NOT A REAL AUDIT
+
+NEXORA TECHNOLOGIES
+Internal Information Security Audit Report
+Audit Period: 1 January 2024 - 31 December 2024
+Report Issued: 15 February 2025
+Prepared by: Internal Audit Function
+
+-------------------------------------------------------------------------------
+1. SCOPE
+
+This audit assessed the design and operating effectiveness of selected information
+security controls across Nexora Technologies' production environment, covering
+access management, backup and recovery, and data retention.
+
+-------------------------------------------------------------------------------
+2. FINDINGS
+
+FIND-001 - Inconsistent privileged access reviews
+Severity: HIGH
+Related control: AC-01 (Privileged Access Review)
+Status: OPEN
+
+Privileged access reviews were not performed consistently during the audit period.
+Evidence of completed reviews was available for Q4 2024 only. No review records were
+produced for Q1, Q2 or Q3 2024. As a result, 14 privileged accounts belonging to
+former contractors remained active for an average of 71 days after their engagements
+ended. Management confirmed that no formal review calendar was in place.
+
+FIND-002 - Missing backup restoration evidence
+Severity: HIGH
+Related control: BR-04 (Backup Restoration Testing)
+Status: OPEN
+
+Backup jobs completed successfully throughout the audit period, but Nexora could not
+produce evidence that any restoration test had been performed. The backup policy
+requires quarterly restoration testing. No test logs, sign-offs or restoration reports
+were available for review. The ability to recover production data within the stated
+four-hour recovery time objective is therefore unverified.
+
+FIND-003 - Incomplete data retention documentation
+Severity: MEDIUM
+Related control: DR-02 (Data Retention Documentation)
+Status: OPEN
+
+Data retention schedules were documented for 6 of the 19 in-scope systems. The
+remaining 13 systems had no documented retention period, and three of those store
+customer personal data. Without documented schedules, Nexora cannot demonstrate that
+personal data is deleted in line with its published privacy notice.
+
+-------------------------------------------------------------------------------
+3. CONTROLS ASSESSED
+
+AC-01  Privileged Access Review          - Operating ineffectively
+BR-04  Backup Restoration Testing        - Operating ineffectively
+DR-02  Data Retention Documentation      - Partially effective
+AC-07  Multi-Factor Authentication       - Operating effectively
+LOG-03 Security Event Logging            - Operating effectively
+
+-------------------------------------------------------------------------------
+4. MANAGEMENT RESPONSE
+
+Management accepted all three findings and committed to remediation during 2025.
+Target remediation date for all findings: 31 December 2025.
+
+END OF REPORT - DEMO DATA
