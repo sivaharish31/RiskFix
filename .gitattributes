@@ -1,0 +1,18 @@
+# Normalise text files, but never touch binaries.
+* text=auto
+
+# Generated demo documents. Git sniffs PDFs as text and would rewrite their line
+# endings on checkout, corrupting them. Mark them explicitly.
+*.pdf  binary
+*.docx binary
+*.xlsx binary
+*.png  binary
+*.jpg  binary
+*.jpeg binary
+*.gif  binary
+*.ico  binary
+*.zip  binary
+*.jar  binary
+
+# Keep shell scripts LF so they run on any machine.
+*.sh text eol=lf

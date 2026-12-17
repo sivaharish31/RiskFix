@@ -96,7 +96,8 @@ Prerequisite: a Hindsight Cloud account (https://ui.hindsight.ai/signup), promo 
 | `bootstrap_bank.py` | Creates the bank with an audit-appropriate mission |
 | `spike_hindsight.py` | The T+1:00 proof that memory works |
 | `e2e_demo.py` | Full ingest-then-ask loop on the demo documents |
-| `demo-data/` | Fictional Nexora audit + remediation documents |
+| `demo-data/` | Fictional Nexora documents as .txt, .pdf and .docx |
+| `demo-data/convert_demo_docs.py` | Regenerates the .pdf and .docx from the .txt sources |
 
 ## Non-negotiable rules
 
@@ -133,7 +134,32 @@ summary sentence for a pattern already established, from the memories that estab
 it; if Gemini is unavailable the pattern stands with a factual summary. A compliance
 tool must not invent a pattern.
 
+## Demo documents
+
+Three fictional Nexora documents, each in three formats:
+
+| Document | Audit year | What it contains |
+|---|---|---|
+| `nexora-audit-2024` | 2024 | FIND-001/002/003 raised against AC-01, BR-04, DR-02 |
+| `nexora-remediation-2025` | 2025 | Remediation status; AC-01 verified, BR-04 unverified, DR-02 missing |
+| `nexora-audit-2026` | 2026 | FIND-007/008/009; BR-04 and DR-02 fail a second cycle |
+
+The `.txt` files are the **source of truth**. Edit those and re-run the converter
+rather than editing a `.pdf` or `.docx` by hand:
+
+```powershell
+pip install -r requirements-dev.txt
+python demo-data/convert_demo_docs.py
+```
+
+`requirements-dev.txt` is deliberately separate from `requirements.txt` — the running
+service never needs PDF libraries.
+
+Verified: every finding code, control code and severity survives extraction from both
+the PDF and the DOCX, and Gemini extracts the identical three findings with
+`auditYear=2026` from PDF-derived text, DOCX-derived text and the original `.txt`.
+Member 2's PDFBox and POI path is therefore exercised by real files.
+
 ## Still to do
 
-- `demo-data/*.txt` need converting to PDF and DOCX for the real upload demo
-  (Member 2's extraction path).
+Nothing outstanding in this module.
