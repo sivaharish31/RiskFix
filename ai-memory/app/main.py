@@ -21,6 +21,7 @@ from .extraction import extract_from_text
 from .gemini import GeminiError, gemini_reachable
 from .ingestion import retain_document
 from .memory import close_client, hindsight_reachable, list_recent, search_memories
+from .patterns import detect_recurring_findings
 from .models import (
     AnswerRequest,
     AnswerResponse,
@@ -29,6 +30,7 @@ from .models import (
     ExtractResponse,
     HealthResponse,
     MemoryItem,
+    RecurringResponse,
     RetainRequest,
     RetainResponse,
 )
@@ -188,6 +190,24 @@ def memory_search(
         needle = q.lower()
         return [m for m in stub_memories() if needle in m.text.lower()][:limit]
     return search_memories(q, limit=limit)
+
+
+# --------------------------------------------------------------------------
+# Patterns
+# --------------------------------------------------------------------------
+@app.get("/patterns/recurring", response_model=RecurringResponse)
+def patterns_recurring(
+    min_years: int = Query(default=2, ge=2, le=20, description="Minimum distinct audit years"),
+) -> RecurringResponse:
+    """Controls with findings in two or more distinct audit years.
+
+    Detection is deterministic from memory tags, not inferred by the model, so a
+    pattern is never hallucinated. Returns an empty list when the bank holds only
+    one audit year — that is a correct answer, not a failure.
+    """
+    if settings.stub_memory:
+        return RecurringResponse(patterns=[], auditYearsCovered=[], controlsWithFindings=0)
+    return detect_recurring_findings(min_years=min_years)
 
 
 @app.get("/")

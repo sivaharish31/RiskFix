@@ -190,7 +190,7 @@ def _recall_result_to_item(result: Any) -> MemoryItem:
     )
 
 
-def _list_item_to_item(item: Any) -> MemoryItem:
+def list_item_to_memory(item: Any) -> MemoryItem:
     """MemoryUnitListItem -> our contract's MemoryItem.
 
     Note the different field names: `fact_type` not `type`, `var_date` not `timestamp`.
@@ -346,7 +346,7 @@ def list_recent(limit: int = 20) -> list[MemoryItem]:
         log.debug("list_memories traceback", exc_info=True)
         return []
 
-    items = [_list_item_to_item(item) for item in (getattr(response, "items", None) or [])]
+    items = [list_item_to_memory(item) for item in (getattr(response, "items", None) or [])]
     found = dedupe_memories([item for item in items if item.text])
     found.sort(key=lambda item: item.createdAt, reverse=True)
     return found[:limit]

@@ -78,6 +78,7 @@ Prerequisite: a Hindsight Cloud account (https://ui.hindsight.ai/signup), promo 
 | `POST` | `/answer` | Question + current records → memory-backed answer |
 | `GET` | `/memory/recent?limit=` | Recent memories for the Memory Center |
 | `GET` | `/memory/search?q=` | Search the agent's memory |
+| `GET` | `/patterns/recurring?min_years=2` | Controls that failed in 2+ audit years |
 
 ## Module map
 
@@ -90,6 +91,7 @@ Prerequisite: a Hindsight Cloud account (https://ui.hindsight.ai/signup), promo 
 | `app/extraction.py` | Document text → validated structured data |
 | `app/ingestion.py` | Structured data → tagged Hindsight memories |
 | `app/answering.py` | Recall + prompt assembly + source attribution |
+| `app/patterns.py` | Recurring-finding detection across audit years |
 | `app/stubs.py` | Contract-shaped demo responses |
 | `bootstrap_bank.py` | Creates the bank with an audit-appropriate mission |
 | `spike_hindsight.py` | The T+1:00 proof that memory works |
@@ -111,9 +113,27 @@ All three stubs are off and the full loop runs live: Gemini extraction, Hindsigh
 retain with audit-year timestamps, deduped recall, and source-backed answers.
 See `docs/HINDSIGHT-NOTES.md` for what the first live run taught us.
 
+## Recurring-finding detection
+
+`GET /patterns/recurring` finds controls that failed in more than one audit cycle.
+Against the three demo documents it returns:
+
+| Control | Audit years | Findings | Severity trend | Evidence now |
+|---|---|---|---|---|
+| DR-02 | 2024, 2025, 2026 | FIND-003, FIND-008 | MEDIUM → HIGH | MISSING |
+| BR-04 | 2024, 2025, 2026 | FIND-002, FIND-007 | HIGH → CRITICAL | PENDING_VERIFICATION |
+| AC-01 | 2024, 2026 | FIND-001, FIND-009 | HIGH → LOW | VERIFIED |
+
+A control is recurring only when it has findings across two or more audit years **and**
+two or more distinct finding codes — otherwise a finding merely tracked through
+remediation would read as a recurrence.
+
+**Detection is deterministic**, computed from memory tags. Gemini only writes the
+summary sentence for a pattern already established, from the memories that established
+it; if Gemini is unavailable the pattern stands with a factual summary. A compliance
+tool must not invent a pattern.
+
 ## Still to do
 
-- `app/patterns.py` — recurring-finding detection across audit years (T+3:00 block).
-  `client.reflect()` accepts a `response_schema` and is worth trying for this.
 - `demo-data/*.txt` need converting to PDF and DOCX for the real upload demo
   (Member 2's extraction path).

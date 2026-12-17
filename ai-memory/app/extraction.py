@@ -40,6 +40,13 @@ Return JSON with exactly these keys: "findings", "controls", "evidence".
 findings[]: code, title, description, severity, status, auditYear, controlCode
   severity must be one of: LOW, MEDIUM, HIGH, CRITICAL, or null
   status must be one of: OPEN, IN_PROGRESS, REMEDIATED, VERIFIED, or null
+  auditYear: REQUIRED WHENEVER THE DOCUMENT STATES AN AUDIT PERIOD OR REPORTING
+    PERIOD. Read it from the document header (for example "Audit Period: 1 January
+    2026 - 30 November 2026" means auditYear 2026) and apply that same year to every
+    finding raised by this document. Use the END year if the period spans two years.
+    Only use null if the document states no audit or reporting period at all. A
+    finding that merely REFERS BACK to an earlier audit keeps this document's year,
+    not the earlier one.
 controls[]: code, name, status, lastReviewedAt, evidenceStatus
   status must be one of: ACTIVE, NEEDS_REVIEW, FAILING, or null
   evidenceStatus must be one of: MISSING, PENDING_VERIFICATION, VERIFIED, OUTDATED, or null

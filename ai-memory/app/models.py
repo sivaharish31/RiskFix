@@ -196,6 +196,29 @@ class AnswerResponse(BaseModel):
 
 
 # --------------------------------------------------------------------------
+# Recurring-finding detection
+# --------------------------------------------------------------------------
+class RecurringFinding(BaseModel):
+    """A control with findings in two or more distinct audit years."""
+
+    controlCode: str
+    controlName: str | None = None  # backend fills this from MySQL
+    auditYears: list[int] = []
+    findingCodes: list[str] = []
+    occurrences: int = 0
+    severityTrend: str | None = None  # e.g. "HIGH -> CRITICAL"
+    latestEvidenceStatus: EvidenceStatus | None = None
+    summary: str
+    supportingMemories: list["MemoryItem"] = []
+
+
+class RecurringResponse(BaseModel):
+    patterns: list[RecurringFinding] = []
+    auditYearsCovered: list[int] = []
+    controlsWithFindings: int = 0
+
+
+# --------------------------------------------------------------------------
 # Health + errors
 # --------------------------------------------------------------------------
 class HealthResponse(BaseModel):

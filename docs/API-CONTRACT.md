@@ -129,7 +129,46 @@ POST /answer
 
 GET  /memory/recent?limit=20   -> [ MemoryItem ]
 GET  /memory/search?q=access   -> [ MemoryItem ]
+
+GET  /patterns/recurring?min_years=2
+       -> RecurringResponse
 ```
+
+### ADDED after freeze — recurring-finding detection
+
+`GET /patterns/recurring` is an **addition**, agreed after the contract was frozen.
+It adds endpoints and types; it changes no existing field, so Members 1 and 2 are not
+broken by it. Member 2 proxies it; Member 1 renders it on the dashboard.
+
+```jsonc
+RecurringResponse {
+  "patterns": [ RecurringFinding ],
+  "auditYearsCovered": [2024, 2025, 2026],
+  "controlsWithFindings": 3
+}
+
+RecurringFinding {
+  "controlCode": "BR-04",
+  "controlName": null,                      // backend fills this from MySQL
+  "auditYears": [2024, 2025, 2026],
+  "findingCodes": ["FIND-002", "FIND-007"],
+  "occurrences": 3,
+  "severityTrend": "HIGH -> CRITICAL",      // or "HIGH (unchanged)", or null
+  "latestEvidenceStatus": "PENDING_VERIFICATION",
+  "summary": "...",
+  "supportingMemories": [ MemoryItem ]      // capped at 4
+}
+```
+
+A control counts as recurring only when it has findings in two or more distinct audit
+years **and** two or more distinct finding codes. The second condition is what
+separates a control that failed again (BR-04 as FIND-002 in 2024, FIND-007 in 2026)
+from one finding being tracked through remediation (FIND-001 restated in 2025).
+Detection is computed from memory tags, never inferred by the model, so a pattern is
+never hallucinated. An empty `patterns` list with one audit year covered is a correct
+answer, not a failure.
+
+Suggested backend surface: `GET /api/patterns/recurring`, straight proxy.
 
 `ExtractedFinding` / `ExtractedControl` / `ExtractedEvidence` use the same field names as
 `Finding` / `Control` above, minus `id`, `sourceDocumentId` and `demoData` (the backend assigns those).
