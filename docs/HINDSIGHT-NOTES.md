@@ -104,6 +104,47 @@ relying on it against Cloud.
 and the $50 promo credit covers the event. Keep `pip install hindsight-api` as the offline fallback
 only if Cloud signup blocks.
 
+## Verified against the installed SDK (hindsight-client 1.3.2)
+
+Signatures below were read from the installed package, not the prose docs. Where the two
+disagree, these win.
+
+```python
+Hindsight(base_url, api_key=None, timeout=300.0, user_agent=None, max_attempts=3)
+
+client.retain(bank_id, content, timestamp=None, context=None, document_id=None,
+              metadata=None, entities=None, tags=None, update_mode=None,
+              retain_async=False, observation_scopes=None, strategy=None)
+    -> RetainResponse(success, bank_id, items_count, var_async, operation_id,
+                      operation_ids, usage)
+
+client.recall(bank_id, query, types=None, max_tokens=4096, budget='mid', tags=None,
+              tags_match='any', rerank=None, temporal_window=None, ...)
+    -> RecallResponse(results=[RecallResult], trace, entities, chunks, source_facts)
+
+client.list_memories(bank_id, type=None, search_query=None, limit=100, offset=0,
+                     tags=None, tags_match=None, document_id=None, state=None)
+    -> ListMemoryUnitsResponse(items=[MemoryUnitListItem], total, limit, offset)
+
+client.reflect(bank_id, query, budget='low', response_schema=None, tags=None, ...)
+client.get_version()
+```
+
+**Four things the prose docs do not make obvious:**
+
+1. **`retain()` returns no memory id.** `RetainResponse` carries `success` and
+   `items_count` only. Use the `document_id` you supplied as your stable reference.
+2. **There is no `memory_type` parameter on retain.** Hindsight derives the fact type
+   itself. Do not try to force `world` / `experience` / `observation` on write.
+3. **`list_memories()` exists**, so the Memory Center does not need raw REST calls.
+4. **The field names differ between responses:** `RecallResult` has `.type`,
+   `.mentioned_at` and `.metadata`; `MemoryUnitListItem` has `.fact_type`, `.var_date`
+   and `.metadata`. Normalise both into our `MemoryItem`.
+
+Also present and potentially useful: `reflect()` (reason over memory, accepts a
+`response_schema`), mental models, directives, knowledge banks and `retain_batch()`.
+`reflect()` is worth a look for recurring-finding detection.
+
 ## Not yet checked
 
 `/oss/sdks/go`, `/oss/developer/configuration`, the memory-banks and sessions endpoint docs,
