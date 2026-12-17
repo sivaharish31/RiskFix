@@ -1,0 +1,39 @@
+
+@import "tailwindcss";
+
+:root {
+  font-family: 'DM Sans', ui-sans-serif, system-ui, sans-serif;
+  color: #e8eaec;
+  background: #0a0c0e;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+  min-height: 100vh;
+  background: #0a0c0e;
+}
+
+button, input, textarea {
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+::selection {
+  background: #00d4c8;
+  color: #0a0c0e;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #1e2830 transparent;
+}
