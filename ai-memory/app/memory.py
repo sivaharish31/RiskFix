@@ -48,6 +48,29 @@ except Exception:  # noqa: BLE001
 _client: Any | None = None
 
 
+def describe_api_error(exc: Exception) -> str:
+    """Turn a hindsight_client ApiException into one readable line.
+
+    The SDK raises with the server's JSON detail buried in a long traceback;
+    during a four-hour build the message is the only part that matters.
+    """
+    status = getattr(exc, "status", None)
+    body = getattr(exc, "body", None) or getattr(exc, "data", None)
+    detail = None
+    if isinstance(body, (str, bytes)):
+        try:
+            import json
+
+            parsed = json.loads(body)
+            detail = parsed.get("detail") if isinstance(parsed, dict) else None
+        except Exception:  # noqa: BLE001
+            detail = body if isinstance(body, str) else None
+    elif isinstance(body, dict):
+        detail = body.get("detail")
+    parts = [p for p in (f"HTTP {status}" if status else None, detail or str(exc)) if p]
+    return " - ".join(parts)
+
+
 def get_client() -> Any | None:
     """Return a cached Hindsight client, or None if it cannot be constructed."""
     global _client
@@ -199,8 +222,13 @@ def retain_memory(
 
     try:
         response = client.retain(**kwargs)
-    except Exception:  # noqa: BLE001
-        log.exception("Hindsight retain failed for document_id=%s", document_id)
+    except Exception as exc:  # noqa: BLE001
+        log.error(
+            "Hindsight retain failed for document_id=%s: %s",
+            document_id,
+            describe_api_error(exc),
+        )
+        log.debug("retain traceback", exc_info=True)
         return None
 
     if getattr(response, "success", True) is False:
@@ -242,8 +270,11 @@ def recall_memories(
 
     try:
         response = client.recall(**kwargs)
-    except Exception:  # noqa: BLE001
-        log.exception("Hindsight recall failed for query=%r", query)
+    except Exception as exc:  # noqa: BLE001
+        log.error(
+            "Hindsight recall failed for query=%r: %s", query[:80], describe_api_error(exc)
+        )
+        log.debug("recall traceback", exc_info=True)
         return []
 
     results = getattr(response, "results", None) or []
@@ -266,8 +297,9 @@ def list_recent(limit: int = 20) -> list[MemoryItem]:
             tags=[settings.demo_tag],
             tags_match="any",
         )
-    except Exception:  # noqa: BLE001
-        log.exception("Hindsight list_memories failed")
+    except Exception as exc:  # noqa: BLE001
+        log.error("Hindsight list_memories failed: %s", describe_api_error(exc))
+        log.debug("list_memories traceback", exc_info=True)
         return []
 
     items = [_list_item_to_item(item) for item in (getattr(response, "items", None) or [])]

@@ -104,6 +104,35 @@ relying on it against Cloud.
 and the $50 promo credit covers the event. Keep `pip install hindsight-api` as the offline fallback
 only if Cloud signup blocks.
 
+## Hindsight issues TWO different API keys — this will bite you
+
+Confirmed by hitting both services on 2026-12-17. The docs do not make this obvious
+and the UI hands out the wrong one easily.
+
+| Key type | Works against | Serves |
+|---|---|---|
+| **Inference key** | `https://inference.hindsight.ai/v1` | embeddings + rerank models only |
+| **Cloud API key** | `https://api.hindsight.ai` | retain / recall / reflect — **what we need** |
+
+Using an inference key against the Cloud API returns:
+
+```
+HTTP 403 - This API key is scoped to the inference API and cannot access the
+Hindsight Cloud API. Create a Hindsight Cloud key, or use this key against the
+inference endpoint.
+```
+
+`spike_hindsight.py` detects this case and prints the fix.
+
+### Is `inference.hindsight.ai/v1` relevant to RiskFix?
+
+**No.** It is an OpenAI-compatible gateway serving Hindsight's own infrastructure
+models — 7 of them, all `embedding` or `rerank` class (`hs-embed-1`,
+`embeddinggemma-2`, `hs-decide-1-flash`, `hs-rerank-1`, …). There is **no chat or
+text-generation model on it**, so it cannot replace Gemini. Hindsight Cloud uses it
+internally to power recall; we never call it directly and
+`HINDSIGHT_BASE_URL` stays `https://api.hindsight.ai`.
+
 ## Verified against the installed SDK (hindsight-client 1.3.2)
 
 Signatures below were read from the installed package, not the prose docs. Where the two

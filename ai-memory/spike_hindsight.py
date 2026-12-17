@@ -16,6 +16,7 @@ from app.config import settings
 from app.memory import (
     HINDSIGHT_SDK_AVAILABLE,
     build_tags,
+    close_client,
     recall_memories,
     retain_memory,
 )
@@ -60,7 +61,17 @@ def main() -> int:
         context="Spike test from the RiskFix AI & Memory service",
     )
     if not memory_id:
-        print("FAIL: retain returned no id. Check the logs above for the exception.")
+        print("FAIL: retain did not succeed. See the error line logged above.")
+        print()
+        print("      Most common cause: the WRONG KIND OF KEY.")
+        print("      Hindsight issues two different keys:")
+        print("        - an INFERENCE key  -> https://inference.hindsight.ai/v1")
+        print("          (embeddings and rerank only; not the memory API)")
+        print("        - a CLOUD API key   -> https://api.hindsight.ai")
+        print("          (retain / recall / reflect -- this is the one we need)")
+        print("      A 403 saying 'scoped to the inference API' means you have the")
+        print("      first one. Create a Cloud API key at https://ui.hindsight.ai")
+        print("      and put it in .env as HINDSIGHT_API_KEY.")
         return 1
     print(f"      retained id={memory_id}")
     print(f"      tags={tags}")
@@ -89,4 +100,7 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    finally:
+        close_client()
