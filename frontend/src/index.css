@@ -3,37 +3,24 @@
 
 :root {
   font-family: 'DM Sans', ui-sans-serif, system-ui, sans-serif;
-  color: #e8eaec;
-  background: #0a0c0e;
+  color: #F4F2FF;
+  background: #070A17;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
 }
 
-* {
-  box-sizing: border-box;
-}
+* { box-sizing: border-box; }
 
 body {
   margin: 0;
   min-width: 320px;
   min-height: 100vh;
-  background: #0a0c0e;
+  background: #070A17;
 }
 
-button, input, textarea {
-  font: inherit;
-}
+button, input, textarea { font: inherit; }
+button { cursor: pointer; }
 
-button {
-  cursor: pointer;
-}
+::selection { background: #A78BFA; color: #F4F2FF; }
 
-::selection {
-  background: #00d4c8;
-  color: #0a0c0e;
-}
-
-* {
-  scrollbar-width: thin;
-  scrollbar-color: #1e2830 transparent;
-}
+* { scrollbar-width: thin; scrollbar-color: rgba(100,120,200,0.3) transparent; }
