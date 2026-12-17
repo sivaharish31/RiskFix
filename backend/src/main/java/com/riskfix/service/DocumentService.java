@@ -119,6 +119,10 @@ public class DocumentService {
         if (aiExtract.getControls() != null) {
             for (ExtractedControl ec : aiExtract.getControls()) {
                 if (ec.getCode() == null || ec.getCode().isBlank()) continue;
+                if (ec.getName() == null || ec.getName().isBlank()) {
+                    log.warn("Dropping control {} — missing name", ec.getCode());
+                    continue;
+                }
                 if (controlRepository.findByCode(ec.getCode()).isPresent()) continue;
                 try {
                     controlRepository.save(Control.builder()
