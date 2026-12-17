@@ -56,7 +56,7 @@ public class TextExtractionService {
         try (XWPFDocument doc = new XWPFDocument(file.getInputStream());
              XWPFWordExtractor extractor = new XWPFWordExtractor(doc)) {
             return extractor.getText();
-        } catch (IOException e) {
+        } catch (Exception e) {
             throw new DocumentProcessingException(
                     "DOCX_READ_ERROR",
                     "Failed to read DOCX: " + e.getMessage(),
