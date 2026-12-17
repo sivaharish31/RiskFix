@@ -1,0 +1,49 @@
+# ---- Secrets (THIS REPO IS PUBLIC — never commit a real key) ----
+.env
+.env.*
+!.env.example
+**/application.properties
+!**/application.properties.example
+*.pem
+*.key
+
+# ---- Java / Spring Boot ----
+target/
+build/
+*.class
+*.jar
+!**/gradle/wrapper/gradle-wrapper.jar
+.gradle/
+.mvn/timing.properties
+
+# ---- Node / React ----
+node_modules/
+dist/
+dist-ssr/
+.vite/
+*.local
+npm-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# ---- Python (ai-memory service) ----
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+
+# ---- Uploads / runtime data ----
+uploads/
+storage/
+*.db
+*.sqlite3
+hindsight-data/
+
+# ---- IDE / OS ----
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db

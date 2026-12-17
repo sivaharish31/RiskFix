@@ -1,0 +1,159 @@
+# RiskFix — Frozen API Contract
+
+**Status: FROZEN at bootstrap. Do not change a field name without all three members agreeing in the group chat.**
+
+This file is the only thing the three members share. If everyone codes to it, the three
+modules can be built in parallel with zero merge conflicts and will snap together at integration.
+
+## Ports
+
+| Service | Port | Owner |
+|---|---|---|
+| Frontend (Vite dev server) | 5173 | Member 1 |
+| Backend (Spring Boot) | 8080 | Member 2 |
+| AI & Memory service (FastAPI) | 8000 | Member 3 |
+| Hindsight API (if self-hosted) | 8888 | Member 3 |
+| Hindsight Control Plane UI | 9999 | Member 3 |
+
+Backend must enable CORS for `http://localhost:5173`.
+
+---
+
+## Layer 1 — Backend public API (Member 2 serves, Member 1 consumes)
+
+Base: `http://localhost:8080`
+
+```
+POST   /api/documents/upload        multipart/form-data, field name: "file"
+         -> 200 { documentId, filename, status, findingsExtracted }
+         -> 400 { error, message }
+
+GET    /api/documents               -> [ Document ]
+GET    /api/findings                -> [ Finding ]
+GET    /api/controls                -> [ Control ]
+
+POST   /api/chat                    { "question": "..." }
+         -> 200 ChatResponse
+
+GET    /api/memory/recent?limit=20  -> [ MemoryItem ]     (proxies Member 3)
+GET    /api/memory/search?q=access  -> [ MemoryItem ]     (proxies Member 3)
+
+GET    /api/health                  -> { status, aiService, hindsight }
+```
+
+### Types
+
+```jsonc
+Document {
+  "id": 1,
+  "filename": "nexora-audit-2024.pdf",
+  "uploadedAt": "2026-12-17T10:00:00Z",
+  "status": "PROCESSED",          // UPLOADED | PROCESSING | PROCESSED | FAILED
+  "pageCount": 12,
+  "demoData": true
+}
+
+Finding {
+  "id": 1,
+  "code": "FIND-001",
+  "title": "Inconsistent privileged access reviews",
+  "description": "...",
+  "severity": "HIGH",             // LOW | MEDIUM | HIGH | CRITICAL
+  "status": "REMEDIATED",         // OPEN | IN_PROGRESS | REMEDIATED | VERIFIED
+  "auditYear": 2024,
+  "controlCode": "AC-01",
+  "sourceDocumentId": 1,
+  "demoData": true
+}
+
+Control {
+  "id": 1,
+  "code": "AC-01",
+  "name": "Privileged Access Review",
+  "status": "ACTIVE",             // ACTIVE | NEEDS_REVIEW | FAILING
+  "lastReviewedAt": "2026-10-01T00:00:00Z",
+  "evidenceStatus": "VERIFIED",   // MISSING | PENDING_VERIFICATION | VERIFIED | OUTDATED
+  "demoData": true
+}
+
+MemoryItem {
+  "id": "mem_abc123",
+  "text": "FIND-001: privileged access reviews were inconsistent in the 2024 audit.",
+  "type": "experience",           // world | experience | observation
+  "createdAt": "2026-12-17T10:01:00Z",
+  "sourceDocument": "nexora-audit-2024.pdf",
+  "tags": ["finding:FIND-001", "control:AC-01", "year:2024"]
+}
+
+ChatResponse {
+  "answer": "Yes. FIND-001 in the 2024 audit found ...",
+  "usedMemory": true,
+  "memoriesUsed": [ MemoryItem ],
+  "records": [ { "type": "FINDING", "id": "FIND-001", "label": "Inconsistent privileged access reviews" } ],
+  "latencyMs": 1840
+}
+```
+
+`memoriesUsed` is **mandatory and non-negotiable**. It is what puts Hindsight on screen and
+carries 25% of the score. If memory recall returns nothing, send `usedMemory: false` and an
+empty array — never fake entries.
+
+### Error shape (every non-2xx, from every service)
+
+```jsonc
+{ "error": "EXTRACTION_FAILED", "message": "Human-readable reason", "retryable": true }
+```
+
+---
+
+## Layer 2 — AI & Memory service API (Member 3 serves, Member 2 consumes)
+
+Base: `http://localhost:8000`. This boundary is HTTP on purpose: Member 2 and Member 3
+share **no source files at all**, so they cannot conflict.
+
+```
+GET  /health
+       -> { status, geminiReachable, hindsightReachable, bankId }
+
+POST /extract
+       { "documentId": 1, "filename": "x.pdf", "text": "<extracted text>" }
+       -> { "findings": [ExtractedFinding], "controls": [ExtractedControl], "evidence": [ExtractedEvidence] }
+
+POST /retain
+       { "documentId": 1, "filename": "x.pdf", "findings": [...], "controls": [...], "evidence": [...] }
+       -> { "memoriesWritten": 7, "memoryIds": ["mem_a", "mem_b"] }
+
+POST /answer
+       { "question": "...", "records": { "findings": [Finding], "controls": [Control] } }
+       -> { "answer": "...", "usedMemory": true, "memoriesUsed": [MemoryItem], "records": [...] }
+
+GET  /memory/recent?limit=20   -> [ MemoryItem ]
+GET  /memory/search?q=access   -> [ MemoryItem ]
+```
+
+`ExtractedFinding` / `ExtractedControl` / `ExtractedEvidence` use the same field names as
+`Finding` / `Control` above, minus `id`, `sourceDocumentId` and `demoData` (the backend assigns those).
+
+Member 2 passes current DB records into `/answer` so the agent can compare **remembered history**
+against **current verified state** — that comparison is the product.
+
+---
+
+## Shared demo data — Nexora Technologies
+
+Every record is fictional. Every row and every memory carries a demo marker.
+
+| Code | Finding | Audit year | Control | Remediation | Current status |
+|---|---|---|---|---|---|
+| FIND-001 | Inconsistent privileged access reviews | 2024 | AC-01 | Quarterly access reviews introduced | `REMEDIATED`, evidence `VERIFIED` |
+| FIND-002 | Missing backup restoration evidence | 2024 | BR-04 | Backup testing procedure updated | `IN_PROGRESS`, evidence `PENDING_VERIFICATION` |
+| FIND-003 | Incomplete data retention documentation | 2024 | DR-02 | Retention policy updated, approval pending | `IN_PROGRESS`, evidence `MISSING` |
+
+The three states are deliberately different so one question can show the agent distinguishing
+*remediated and verified*, *remediated but unverified*, and *claimed but undocumented*.
+
+**Golden demo question:** "Did we have any previous problems with access control, and are they resolved?"
+
+Expected: recalls FIND-001 from memory, explains the 2024 issue, cites the quarterly-review
+remediation, confirms AC-01 evidence is currently verified, and notes that FIND-002's backup
+evidence still is not — with every claim traceable to a memory or a record.
