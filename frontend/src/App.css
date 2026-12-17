@@ -673,15 +673,27 @@ button { cursor: pointer; }
 .severity-pill.medium { color: var(--amber);  background: var(--amber-dim); border: 1px solid rgba(232,163,56,.18); }
 .severity-pill.low    { color: var(--green);  background: rgba(61,214,160,.1); border: 1px solid rgba(61,214,160,.18); }
 
-.status-pill.open         { color: var(--red);   background: var(--red-dim); }
+.status-pill.open,
+.status-pill.failed,
+.status-pill.failing,
+.status-pill.missing       { color: var(--red);   background: var(--red-dim);  border: 1px solid rgba(220,60,60,.18); }
+
 .status-pill.under-review,
+.status-pill.in-progress,
 .status-pill.processing,
-.status-pill.needs-review { color: var(--amber); background: var(--amber-dim); }
+.status-pill.needs-review,
+.status-pill.needs_review,
+.status-pill.pending-verification,
+.status-pill.outdated      { color: var(--amber); background: var(--amber-dim); border: 1px solid rgba(232,163,56,.18); }
+
 .status-pill.resolved,
 .status-pill.active,
-.status-pill.processed    { color: var(--green); background: rgba(61,214,160,.1); }
+.status-pill.processed,
+.status-pill.remediated,
+.status-pill.verified      { color: var(--green); background: rgba(61,214,160,.1); border: 1px solid rgba(61,214,160,.18); }
+
 .status-pill.demo-upload,
-.status-pill.uploaded     { color: var(--accent-pale); background: rgba(0,201,190,.1); }
+.status-pill.uploaded      { color: var(--accent-pale); background: rgba(0,201,190,.1); }
 
 /* ─── High risk pulse indicator ─── */
 .risk-pulse {
@@ -986,7 +998,6 @@ tr:hover td { background: rgba(255,255,255,.02); }
 .message-avatar { width: 26px; height: 26px; }
 
 .message-bubble {
-  max-width: 78%;
   padding: 11px 14px;
   border: 1px solid var(--border-mid);
   border-radius: 4px 12px 12px;
@@ -1098,6 +1109,92 @@ tr:hover td { background: rgba(255,255,255,.02); }
 .memory-dot { width: 7px; height: 7px; margin-top: 5px; border-radius: 50%; background: var(--accent); flex-shrink: 0; }
 .memory-item strong { font-size: 11px; color: var(--text); font-weight: 600; }
 .memory-item p { margin: 4px 0 0; font-size: 10px; }
+
+/* ─── Memory tags ─── */
+.memory-item-body { flex: 1; min-width: 0; }
+
+.memory-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 7px;
+}
+
+.memory-tag {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 20px;
+  border: 1px solid rgba(0, 201, 190, 0.2);
+  background: rgba(0, 201, 190, 0.07);
+  color: var(--accent-pale);
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: .3px;
+}
+
+/* ─── Control evidence row ─── */
+.control-evidence {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+/* ─── AI assistant: memories used ─── */
+.message-content-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-width: 78%;
+}
+
+.message.user .message-content-wrap {
+  align-items: flex-end;
+}
+
+.message.user .message-bubble,
+.message.assistant .message-bubble {
+  max-width: 100%;
+}
+
+.memories-used {
+  padding: 9px 12px;
+  border: 1px solid rgba(0, 201, 190, 0.18);
+  border-radius: 8px;
+  background: rgba(0, 201, 190, 0.05);
+}
+
+.memories-label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 7px;
+  color: var(--accent-pale);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: .4px;
+  text-transform: uppercase;
+}
+
+.memory-ref {
+  display: flex;
+  gap: 8px;
+  padding: 5px 0;
+  border-top: 1px solid rgba(0, 201, 190, 0.1);
+  font-size: 10px;
+  line-height: 1.6;
+}
+
+.memory-ref-id {
+  flex-shrink: 0;
+  color: var(--accent);
+  font-weight: 600;
+  font-size: 9.5px;
+}
+
+.memory-ref-text {
+  color: var(--text-muted);
+}
 
 /* ─── Empty state ─── */
 .empty-state {

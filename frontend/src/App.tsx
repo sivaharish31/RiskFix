@@ -1,5 +1,5 @@
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, useCallback, type FormEvent } from "react";
 import { AnimatePresence, motion, useInView } from "framer-motion";
 import {
   Activity, AlertTriangle, ArrowUpRight, Bot, Brain, Check,
@@ -13,110 +13,126 @@ import "./App.css";
 
 const API = "http://localhost:8080";
 
+/* ─── Types matching the frozen API contract ─── */
+
 type Finding = {
-  id: string;
+  id: number;
+  code: string;
   title: string;
   description: string;
   severity: string;
   status: string;
-  document?: string;
-  category?: string;
+  auditYear: number;
+  controlCode: string;
+  sourceDocumentId?: number;
+  demoData?: boolean;
 };
 
 type DocumentItem = {
-  id: string;
+  id: number;
   filename: string;
   status: string;
-  uploaded_at?: string;
+  uploadedAt?: string;
+  pageCount?: number;
+  demoData?: boolean;
 };
 
 type Control = {
-  id: string;
+  id: number;
+  code: string;
   name: string;
-  description: string;
   status: string;
-  category?: string;
+  evidenceStatus?: string;
+  lastReviewedAt?: string;
+  demoData?: boolean;
+};
+
+type MemoryItem = {
+  id: string;
+  text: string;
+  type?: string;
+  createdAt: string;
+  sourceDocument?: string;
+  tags?: string[];
 };
 
 type Message = {
   role: "user" | "assistant";
   content: string;
+  memoriesUsed?: MemoryItem[];
 };
+
+/* ─── Nexora demo data (from API contract shared demo dataset) ─── */
 
 const demoFindings: Finding[] = [
   {
-    id: "F-001",
-    title: "Missing approval documentation",
-    description: "A financial transaction does not have the required approval evidence.",
-    severity: "High",
-    status: "Open",
-    document: "Q4_Financial_Report.pdf",
-    category: "Compliance"
+    id: 1,
+    code: "FIND-001",
+    title: "Inconsistent privileged access reviews",
+    description: "Privileged access reviews were not performed consistently during the 2024 audit period, leaving some accounts without timely review.",
+    severity: "HIGH",
+    status: "REMEDIATED",
+    auditYear: 2024,
+    controlCode: "AC-01",
+    demoData: true
   },
   {
-    id: "F-002",
-    title: "Unusual vendor payment",
-    description: "A vendor payment differs significantly from the usual transaction pattern.",
-    severity: "Medium",
-    status: "Under Review",
-    document: "Vendor_Payments.xlsx",
-    category: "Financial"
+    id: 2,
+    code: "FIND-002",
+    title: "Missing backup restoration evidence",
+    description: "The backup restoration procedure was not documented with evidence of successful test restorations during the audit period.",
+    severity: "HIGH",
+    status: "IN_PROGRESS",
+    auditYear: 2024,
+    controlCode: "BR-04",
+    demoData: true
   },
   {
-    id: "F-003",
-    title: "Outdated access permissions",
-    description: "Some user permissions may no longer match their current responsibilities.",
-    severity: "High",
-    status: "Open",
-    document: "Access_Review.pdf",
-    category: "Security"
-  },
-  {
-    id: "F-004",
-    title: "Incomplete audit trail",
-    description: "Some records are missing supporting activity details.",
-    severity: "Low",
-    status: "Resolved",
-    document: "Audit_Log.csv",
-    category: "Operations"
+    id: 3,
+    code: "FIND-003",
+    title: "Incomplete data retention documentation",
+    description: "Data retention policies lack complete documentation and management approval for the 2024 audit period.",
+    severity: "MEDIUM",
+    status: "IN_PROGRESS",
+    auditYear: 2024,
+    controlCode: "DR-02",
+    demoData: true
   }
 ];
 
 const demoDocuments: DocumentItem[] = [
-  { id: "D-001", filename: "Q4_Financial_Report.pdf", status: "Processed" },
-  { id: "D-002", filename: "Vendor_Payments.xlsx", status: "Processed" },
-  { id: "D-003", filename: "Access_Review.pdf", status: "Processing" },
-  { id: "D-004", filename: "Audit_Log.csv", status: "Processed" }
+  { id: 1, filename: "nexora-audit-2024.pdf",          status: "PROCESSED",  uploadedAt: "2026-12-17T10:00:00Z", pageCount: 42, demoData: true },
+  { id: 2, filename: "nexora-access-controls-2024.pdf", status: "PROCESSED",  uploadedAt: "2026-12-17T10:05:00Z", pageCount: 18, demoData: true },
+  { id: 3, filename: "nexora-backup-evidence-2024.pdf", status: "PROCESSING", uploadedAt: "2026-12-17T10:10:00Z", pageCount: 8,  demoData: true }
 ];
 
 const demoControls: Control[] = [
   {
-    id: "C-001",
-    name: "Financial approval policy",
-    description: "Verify that transactions have the required approval.",
-    status: "Active",
-    category: "Finance"
+    id: 1,
+    code: "AC-01",
+    name: "Privileged Access Review",
+    status: "ACTIVE",
+    evidenceStatus: "VERIFIED",
+    lastReviewedAt: "2026-10-01T00:00:00Z",
+    demoData: true
   },
   {
-    id: "C-002",
-    name: "User access review",
-    description: "Check user permissions and access privileges.",
-    status: "Active",
-    category: "Security"
+    id: 2,
+    code: "BR-04",
+    name: "Backup Restoration Testing",
+    status: "ACTIVE",
+    evidenceStatus: "PENDING_VERIFICATION",
+    lastReviewedAt: "2026-09-15T00:00:00Z",
+    demoData: true
   },
   {
-    id: "C-003",
-    name: "Vendor verification",
-    description: "Validate vendor details before processing payments.",
-    status: "Active",
-    category: "Procurement"
-  },
-  {
-    id: "C-004",
-    name: "Audit trail monitoring",
-    description: "Ensure important activities are recorded.",
-    status: "Needs Review",
-    category: "Operations"
+    id: 3,
+    code: "DR-02",
+    name: "Data Retention Policy",
+    status: "NEEDS_REVIEW",
+    evidenceStatus: "MISSING",
+    lastReviewedAt: "2026-06-01T00:00:00Z",
+    demoData: true
   }
 ];
 
@@ -152,12 +168,11 @@ function useCountUp(target: number, duration = 900, trigger = true) {
   useEffect(() => {
     if (!trigger) return;
     let start: number | null = null;
-    const from = 0;
     const step = (ts: number) => {
       if (!start) start = ts;
       const progress = Math.min((ts - start) / duration, 1);
       const eased = 1 - Math.pow(1 - progress, 3);
-      setCount(Math.round(from + (target - from) * eased));
+      setCount(Math.round(target * eased));
       if (progress < 1) requestAnimationFrame(step);
     };
     requestAnimationFrame(step);
@@ -182,62 +197,61 @@ function App() {
   const [connected, setConnected] = useState(false);
   const [loading, setLoading] = useState(false);
   const [notice, setNotice] = useState("");
-  const [memoryItems, setMemoryItems] = useState<any[]>([]);
+  const [memoryItems, setMemoryItems] = useState<MemoryItem[]>([]);
   const [overviewLoaded, setOverviewLoaded] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const chatEndRef = useRef<HTMLDivElement>(null);
 
-  // Nav indicator positions
   const navRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const [indicatorStyle, setIndicatorStyle] = useState({ top: 0, height: 44 });
 
   useEffect(() => {
     const el = navRefs.current[page];
-    if (el) {
-      setIndicatorStyle({ top: el.offsetTop, height: el.offsetHeight });
-    }
+    if (el) setIndicatorStyle({ top: el.offsetTop, height: el.offsetHeight });
   }, [page]);
 
+  /* Shared refetch — called on boot and after a successful upload */
+  const refetchData = useCallback(async () => {
+    try {
+      const [f, d, c, m] = await Promise.all([
+        fetch(`${API}/api/findings`),
+        fetch(`${API}/api/documents`),
+        fetch(`${API}/api/controls`),
+        fetch(`${API}/api/memory/recent?limit=20`)
+      ]);
+      if (f.ok) {
+        const data = await f.json();
+        setFindings(Array.isArray(data) ? data : data.findings ?? demoFindings);
+      }
+      if (d.ok) {
+        const data = await d.json();
+        setDocuments(Array.isArray(data) ? data : data.documents ?? demoDocuments);
+      }
+      if (c.ok) {
+        const data = await c.json();
+        setControls(Array.isArray(data) ? data : data.controls ?? demoControls);
+      }
+      if (m.ok) {
+        const data = await m.json();
+        setMemoryItems(Array.isArray(data) ? data : data.memories ?? []);
+      }
+    } catch {
+      // Demo data remains available when the backend is offline.
+    }
+  }, []);
+
   useEffect(() => {
-    async function loadData() {
+    async function initialLoad() {
       try {
         const health = await fetch(`${API}/api/health`);
         setConnected(health.ok);
       } catch {
         setConnected(false);
       }
-
-      try {
-        const [f, d, c, m] = await Promise.all([
-          fetch(`${API}/api/findings`),
-          fetch(`${API}/api/documents`),
-          fetch(`${API}/api/controls`),
-          fetch(`${API}/api/memory/recent?limit=20`)
-        ]);
-
-        if (f.ok) {
-          const data = await f.json();
-          setFindings(Array.isArray(data) ? data : data.findings ?? demoFindings);
-        }
-        if (d.ok) {
-          const data = await d.json();
-          setDocuments(Array.isArray(data) ? data : data.documents ?? demoDocuments);
-        }
-        if (c.ok) {
-          const data = await c.json();
-          setControls(Array.isArray(data) ? data : data.controls ?? demoControls);
-        }
-        if (m.ok) {
-          const data = await m.json();
-          setMemoryItems(Array.isArray(data) ? data : data.memories ?? []);
-        }
-      } catch {
-        // Demo data remains available when the backend is offline.
-      }
+      await refetchData();
     }
-
-    loadData();
-  }, []);
+    initialLoad();
+  }, [refetchData]);
 
   useEffect(() => {
     if (page === "overview") setOverviewLoaded(true);
@@ -266,18 +280,28 @@ function App() {
       if (!response.ok) throw new Error("Upload failed");
 
       const result = await response.json();
+      /* API contract: upload returns { documentId, filename, status, findingsExtracted } */
       setDocuments(prev => [
         {
-          id: result.id ?? `D-${Date.now()}`,
+          id: result.documentId ?? Date.now(),
           filename: result.filename ?? file.name,
-          status: result.status ?? "Uploaded"
+          status: result.status ?? "UPLOADED"
         },
         ...prev
       ]);
-      showNotice("Document uploaded successfully.");
+
+      /* Refetch findings, controls and memory so extracted data appears immediately */
+      await refetchData();
+
+      const extracted: number = result.findingsExtracted ?? 0;
+      showNotice(
+        extracted > 0
+          ? `Document uploaded. ${extracted} finding${extracted !== 1 ? "s" : ""} extracted.`
+          : "Document uploaded successfully."
+      );
     } catch {
       setDocuments(prev => [
-        { id: `D-${Date.now()}`, filename: file.name, status: "Demo upload" },
+        { id: Date.now(), filename: file.name, status: "Demo upload" },
         ...prev
       ]);
       showNotice("Backend unavailable. Added document in demo mode.");
@@ -304,8 +328,10 @@ function App() {
 
       if (!response.ok) throw new Error("Chat request failed");
       const data = await response.json();
-      const answer = data.answer ?? data.response ?? data.message ?? "I couldn't find a response.";
-      setMessages(prev => [...prev, { role: "assistant", content: answer }]);
+      /* API contract: ChatResponse { answer, usedMemory, memoriesUsed, records, latencyMs } */
+      const answer: string = data.answer ?? "I couldn't find a response.";
+      const memoriesUsed: MemoryItem[] = Array.isArray(data.memoriesUsed) ? data.memoriesUsed : [];
+      setMessages(prev => [...prev, { role: "assistant", content: answer, memoriesUsed }]);
     } catch {
       setMessages(prev => [
         ...prev,
@@ -319,22 +345,23 @@ function App() {
     }
   }
 
+  /* openRisks: statuses from API contract are OPEN | IN_PROGRESS | REMEDIATED | VERIFIED */
+  const openRisks = findings.filter(
+    item => item.status === "OPEN" || item.status === "IN_PROGRESS"
+  ).length;
+
+  const highRisks = findings.filter(
+    item => item.severity === "HIGH" || item.severity === "CRITICAL"
+  ).length;
+
   const filteredFindings = findings.filter(item =>
-    `${item.title} ${item.description} ${item.severity} ${item.category ?? ""}`
+    `${item.title} ${item.description} ${item.severity} ${item.code}`
       .toLowerCase().includes(search.toLowerCase())
   );
 
   const filteredDocuments = documents.filter(item =>
     item.filename.toLowerCase().includes(search.toLowerCase())
   );
-
-  const highRisks = findings.filter(
-    item => item.severity.toLowerCase() === "high"
-  ).length;
-
-  const openRisks = findings.filter(
-    item => item.status.toLowerCase() !== "resolved"
-  ).length;
 
   function navigate(id: string) {
     setPage(id);
@@ -362,7 +389,7 @@ function App() {
               <AnimatedStatCard icon={<FileText />} label="Documents" value={documents.length} note="In your workspace" trigger={overviewLoaded} />
               <AnimatedStatCard icon={<AlertTriangle />} label="Open findings" value={openRisks} note="Require attention" trigger={overviewLoaded} />
               <AnimatedStatCard icon={<ShieldAlert />} label="High-risk items" value={highRisks} note="Priority review" trigger={overviewLoaded} />
-              <AnimatedStatCard icon={<ShieldCheck />} label="Active controls" value={controls.filter(c => c.status === "Active").length} note="Monitoring enabled" trigger={overviewLoaded} />
+              <AnimatedStatCard icon={<ShieldCheck />} label="Active controls" value={controls.filter(c => c.status === "ACTIVE").length} note="Monitoring enabled" trigger={overviewLoaded} />
             </motion.div>
 
             <motion.section variants={fadeUp} className="panel findings-panel">
@@ -520,13 +547,13 @@ function App() {
               transition={{ delay: i * 0.08, duration: 0.35, ease: "easeOut" as const }}
             >
               <div className="finding-card-top">
-                <span className="eyebrow">{item.id}</span>
+                <span className="eyebrow">{item.code}</span>
                 <SeverityPill value={item.severity} />
               </div>
               <h3>{item.title}</h3>
               <p className="muted">{item.description}</p>
               <div className="finding-card-bottom">
-                <span><FileText size={14} /> {item.document ?? "Document not specified"}</span>
+                <span><FileText size={14} /> {item.controlCode} · {item.auditYear}</span>
                 <StatusPill value={item.status} />
               </div>
             </motion.section>
@@ -545,8 +572,8 @@ function App() {
         </motion.div>
         <motion.div variants={fadeUp} className="stats-grid compact-stats">
           <StatCard icon={<ShieldCheck />} label="Total controls" value={controls.length} note="Configured controls" />
-          <StatCard icon={<Check />} label="Active" value={controls.filter(c => c.status === "Active").length} note="Currently enabled" />
-          <StatCard icon={<Clock3 />} label="Needs review" value={controls.filter(c => c.status !== "Active").length} note="Requires attention" />
+          <StatCard icon={<Check />} label="Active" value={controls.filter(c => c.status === "ACTIVE").length} note="Currently enabled" />
+          <StatCard icon={<Clock3 />} label="Needs review" value={controls.filter(c => c.status !== "ACTIVE").length} note="Requires attention" />
         </motion.div>
         <div className="control-grid">
           {controls.map((control, i) => (
@@ -558,10 +585,22 @@ function App() {
               transition={{ delay: i * 0.08, duration: 0.35, ease: "easeOut" as const }}
             >
               <div className="control-icon"><ShieldCheck size={21} /></div>
-              <div className="control-top"><span className="eyebrow">{control.id}</span><StatusPill value={control.status} /></div>
+              <div className="control-top">
+                <span className="eyebrow">{control.code}</span>
+                <StatusPill value={control.status} />
+              </div>
               <h3>{control.name}</h3>
-              <p className="muted">{control.description}</p>
-              <div className="control-category">{control.category ?? "General"}</div>
+              {control.evidenceStatus && (
+                <div className="control-evidence">
+                  <span className="eyebrow">EVIDENCE</span>
+                  <StatusPill value={control.evidenceStatus} />
+                </div>
+              )}
+              {control.lastReviewedAt && (
+                <div className="control-category">
+                  Last reviewed: {new Date(control.lastReviewedAt).toLocaleDateString()}
+                </div>
+              )}
             </motion.section>
           ))}
         </div>
@@ -592,7 +631,25 @@ function App() {
                   transition={{ duration: 0.25, ease: "easeOut" as const }}
                 >
                   {message.role === "assistant" && <div className="message-avatar"><Sparkles size={15} /></div>}
-                  <div className="message-bubble">{message.content}</div>
+                  <div className="message-content-wrap">
+                    <div className="message-bubble">{message.content}</div>
+                    {message.role === "assistant" &&
+                      message.memoriesUsed &&
+                      message.memoriesUsed.length > 0 && (
+                        <div className="memories-used">
+                          <div className="memories-label">
+                            <Database size={11} />
+                            {message.memoriesUsed.length} memory record{message.memoriesUsed.length !== 1 ? "s" : ""} used
+                          </div>
+                          {message.memoriesUsed.map(m => (
+                            <div key={m.id} className="memory-ref">
+                              <span className="memory-ref-id">{m.id}</span>
+                              <span className="memory-ref-text">{m.text}</span>
+                            </div>
+                          ))}
+                        </div>
+                    )}
+                  </div>
                 </motion.div>
               ))}
             </AnimatePresence>
@@ -629,7 +686,10 @@ function App() {
         </motion.div>
         <motion.section variants={fadeUp} className="panel memory-intro">
           <div className="memory-symbol"><Brain size={26} /></div>
-          <div><h2>Context that compounds</h2><p className="muted">Risk memory helps preserve useful context across reviews, so recurring patterns and previous decisions can inform future analysis.</p></div>
+          <div>
+            <h2>Context that compounds</h2>
+            <p className="muted">Risk memory helps preserve useful context across reviews, so recurring patterns and previous decisions can inform future analysis.</p>
+          </div>
         </motion.section>
         <motion.div variants={fadeUp} className="stats-grid compact-stats">
           <StatCard icon={<Database />} label="Memory records" value={memoryItems.length} note="Available records" />
@@ -637,19 +697,32 @@ function App() {
           <StatCard icon={<FileSearch />} label="Evidence files" value={documents.length} note="Current documents" />
         </motion.div>
         <motion.section variants={fadeUp} className="panel">
-          <div className="panel-heading"><div><div className="eyebrow">RECENT CONTEXT</div><h2>Recent memory records</h2></div><Database size={19} /></div>
+          <div className="panel-heading">
+            <div><div className="eyebrow">RECENT CONTEXT</div><h2>Recent memory records</h2></div>
+            <Database size={19} />
+          </div>
           {memoryItems.length > 0 ? (
             <div className="memory-list">
               {memoryItems.map((item, index) => (
                 <motion.div
                   className="memory-item"
-                  key={item.id ?? index}
+                  key={item.id}
                   initial={{ opacity: 0, x: -8 }}
                   animate={{ opacity: 1, x: 0 }}
                   transition={{ delay: index * 0.05 }}
                 >
                   <div className="memory-dot" />
-                  <div><strong>{item.title ?? item.content ?? item.description ?? "Memory record"}</strong><p className="muted">{item.created_at ?? item.timestamp ?? "Saved context"}</p></div>
+                  <div className="memory-item-body">
+                    <strong>{item.text}</strong>
+                    <p className="muted">{new Date(item.createdAt).toLocaleDateString()}</p>
+                    {item.tags && item.tags.length > 0 && (
+                      <div className="memory-tags">
+                        {item.tags.map(tag => (
+                          <span key={tag} className="memory-tag">{tag}</span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </motion.div>
               ))}
             </div>
@@ -672,7 +745,6 @@ function App() {
 
         <div className="workspace-label">WORKSPACE</div>
         <div className="sidebar-nav-wrap">
-          {/* Sliding active indicator */}
           <motion.div
             className="nav-active-indicator"
             animate={{ top: indicatorStyle.top, height: indicatorStyle.height }}
@@ -804,7 +876,10 @@ function FindingRow({ item }: { item: Finding }) {
   return (
     <div className="finding-row">
       <div className="finding-symbol"><AlertTriangle size={17} /></div>
-      <div className="finding-info"><strong>{item.title}</strong><p>{item.document ?? item.description}</p></div>
+      <div className="finding-info">
+        <strong>{item.title}</strong>
+        <p>{item.code} · {item.controlCode} · {item.auditYear}</p>
+      </div>
       <SeverityPill value={item.severity} />
       <StatusPill value={item.status} />
       <ChevronRight size={16} className="row-chevron" />
@@ -817,7 +892,7 @@ function SeverityPill({ value }: { value: string }) {
 }
 
 function StatusPill({ value }: { value: string }) {
-  const cls = value.toLowerCase().replace(/\s+/g, "-");
+  const cls = value.toLowerCase().replace(/[_\s]+/g, "-");
   return <span className={`status-pill ${cls}`}>{value}</span>;
 }
 
