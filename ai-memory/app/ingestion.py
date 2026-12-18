@@ -149,10 +149,29 @@ def retain_document(request: RetainRequest) -> RetainResponse:
         if memory_id:
             memory_ids.append(memory_id)
 
-    log.info(
-        "Retained %d memories from %s (%d items submitted)",
-        len(memory_ids),
-        request.filename,
-        len(request.findings) + len(request.controls) + len(request.evidence),
-    )
+    submitted = len(request.findings) + len(request.controls) + len(request.evidence)
+    if submitted and not memory_ids:
+        # Every write failed. The upload still returns 200 with
+        # memoriesWritten: 0, so without this the agent quietly stops
+        # remembering and the first sign is an answer with no history in it.
+        log.error(
+            "MEMORY LOSS: all %d items from %s failed to retain. The agent did "
+            "not remember this document.",
+            submitted,
+            request.filename,
+        )
+    elif submitted and len(memory_ids) < submitted:
+        log.warning(
+            "Retained only %d of %d items from %s",
+            len(memory_ids),
+            submitted,
+            request.filename,
+        )
+    else:
+        log.info(
+            "Retained %d memories from %s (%d items submitted)",
+            len(memory_ids),
+            request.filename,
+            submitted,
+        )
     return RetainResponse(memoriesWritten=len(memory_ids), memoryIds=memory_ids)
