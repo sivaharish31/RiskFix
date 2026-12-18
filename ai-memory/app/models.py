@@ -233,6 +233,26 @@ class RemediationRisk(BaseModel):
     recurredAs: str | None = None
 
 
+class ReadinessControl(BaseModel):
+    controlCode: str
+    # Filled in by the backend from the Control table, as elsewhere.
+    controlName: str | None = None
+    riskLevel: RiskLevel
+    rationale: str
+    evidenceGap: str
+    # Derived from recurrence and evidence state, never asked of the model.
+    predictedRecurrence: bool = False
+
+
+class ReadinessResponse(BaseModel):
+    targetYear: int
+    summary: str
+    controls: list[ReadinessControl] = []
+    # Hindsight's own `based_on` provenance, so every claim is traceable.
+    basedOn: list[MemoryItem] = []
+    generatedAt: datetime = Field(default_factory=lambda: datetime.now(tz=timezone.utc))
+
+
 class RemediationRiskResponse(BaseModel):
     generatedAt: datetime = Field(default_factory=lambda: datetime.now(tz=timezone.utc))
     staleAfterMonths: int

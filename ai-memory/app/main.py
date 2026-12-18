@@ -29,6 +29,7 @@ from .mental_model import (
     refresh_model,
 )
 from .patterns import detect_recurring_findings
+from .readiness import build_readiness
 from .risk import DEFAULT_STALE_AFTER_MONTHS, assess_remediation_risk
 from .models import (
     AnswerRequest,
@@ -37,6 +38,7 @@ from .models import (
     MentalModel,
     MentalModelRefresh,
     MentalModelSnapshot,
+    ReadinessResponse,
     RemediationRiskResponse,
     ExtractRequest,
     ExtractResponse,
@@ -283,6 +285,30 @@ def memory_model_timeline() -> list[MentalModelSnapshot]:
     [] on our plan, so a timeline built on it would always be empty.
     """
     return load_snapshots()
+
+
+@app.get("/readiness", response_model=ReadinessResponse)
+def readiness(
+    target_year: int = Query(
+        default=2027, ge=2000, le=2100, description="The audit cycle being prepared for"
+    ),
+) -> ReadinessResponse:
+    """Which controls are most at risk going into the target audit, and why.
+
+    Built with Hindsight `reflect`, which synthesises across the whole bank rather
+    than retrieving from it, under a response schema. Every claim is traceable:
+    `basedOn` is reflect's own provenance.
+
+    `predictedRecurrence` is derived from recurrence and evidence state rather
+    than asked of the model - a prediction a model was simply told to make is not
+    something a compliance tool should publish.
+
+    Cached, because one call costs roughly 79k tokens and ten seconds. An empty
+    `summary` with no controls means the bank could not be reached.
+    """
+    if settings.stub_memory:
+        return ReadinessResponse(targetYear=target_year, summary="", controls=[], basedOn=[])
+    return build_readiness(target_year)
 
 
 @app.get("/risk/remediation", response_model=RemediationRiskResponse)
