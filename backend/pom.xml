@@ -66,7 +66,9 @@
 		<dependency>
 			<groupId>com.h2database</groupId>
 			<artifactId>h2</artifactId>
-			<scope>test</scope>
+			<!-- runtime, not test: the "h2" profile runs the real app on H2 so the
+			     stack can start with no MySQL installed. MySQL is still the default. -->
+			<scope>runtime</scope>
 		</dependency>
 		<dependency>
 			<groupId>org.apache.pdfbox</groupId>

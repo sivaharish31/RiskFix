@@ -98,13 +98,81 @@ the bundle, building without it keeps the localhost fallback.
 
 ---
 
+---
+
+## 3. `backend/` — runs with no database installed (`h2` profile)
+
+**Owner:** Member 2 · **Files:** `pom.xml`, `src/main/resources/application-h2.properties` (new)
+
+No MySQL, no Docker and no WSL exists on the machine the stack was integrated on, so the
+backend could not start at all and the full stack had **never once run end to end**.
+
+- H2 moved from `test` to `runtime` scope.
+- New `application-h2.properties`: in-memory database, `MODE=MySQL` so SQL behaviour
+  matches the real datasource, H2 console enabled, and `AI_SERVICE_URL` / `PORT` readable
+  from the environment so the same profile works on a deploy host.
+
+**MySQL remains the default.** `application.properties.example` is untouched. Run with
+`-Dspring-boot.run.profiles=h2`; see `docs/RUN-LOCAL.md`.
+
+### Member 2 — please confirm
+
+- [ ] Agree with shipping an H2 profile alongside the MySQL default.
+- [ ] `pageCount` is `null` on every uploaded document — never set in the upload pipeline.
+      The frontend displays it. Cosmetic, but it shows.
+
+---
+
+## 4. `backend/` — health status mismatch, and CORS on 5174
+
+**Owner:** Member 2 · **Files:** `controller/HealthController.java`, `config/CorsConfig.java`
+
+**Health.** The AI service returns `status: "ok"` (FastAPI convention); `HealthController`
+compared against `"UP"`, so the dashboard read **"AI service: DEGRADED" while everything
+was healthy**. The contract named the field but never its value — my gap as its author.
+The backend now accepts `"ok"` and `"UP"`, and `docs/API-CONTRACT.md` pins the value down.
+
+**CORS.** Only `http://localhost:5173` was allowed. Vite silently moves to 5174 when 5173
+is taken, and the whole app then looks like the backend is down. Origins are now a property
+`riskfix.cors.allowed-origins`, defaulting to both ports and overridable with
+`CORS_ALLOWED_ORIGINS` on a deploy host. Exact origins, never `*`.
+
+---
+
+## First successful end-to-end run — 18 December 2026
+
+Stubs off, against the real Hindsight bank `nexora-demo`.
+
+| Step | Result |
+|---|---|
+| `GET /api/health` | `{"status":"UP","aiService":"UP","hindsight":"UP"}` |
+| Upload `nexora-audit-2024.pdf` | PROCESSED, 3 findings — PDFBox path |
+| Upload `nexora-remediation-2025.docx` | PROCESSED, 3 findings — POI path |
+| FIND-001 after step 2 | **severity HIGH preserved, status REMEDIATED, year 2025** |
+| Upload `nexora-audit-2026.pdf` | PROCESSED, 3 findings |
+| `GET /api/patterns/recurring` | DR-02 `MEDIUM -> HIGH`, BR-04 `HIGH -> CRITICAL`, AC-01 `HIGH -> LOW`; `controlName` enriched from the database |
+| `POST /api/chat` | `usedMemory: true`, 8 memories, 11 source records, FIND-001 recalled with remediation separated from verified evidence, no markdown artifacts |
+| `GET /api/memory/recent` + `/search` | 20 records with text, dates and tags |
+| Frontend on 5174 | Dashboard, controls, findings and memory all render real data |
+
+The AI service and backend were both exercised over HTTP, not through tests.
+
+### Member 1 — one more thing
+
+On a **first** load the dashboard shows the offline fallback (3 findings dated 2024) even
+though the backend is up and every request returns 200, while the header still says
+"Backend connected". A reload shows the real data. Not blocking, but a judge could see
+2024 numbers. Reload before demoing and check FIND-001 reads **2025**.
+
 ## Still to do when you are both back
 
 ### Member 2 — `backend/`
 1. Review and confirm both items above.
-2. **MySQL is required to start the app.** H2 is `test` scope only, so `spring-boot:run`
-   fails without MySQL on port 3308. This is the single thing blocking a backend deploy —
-   a managed MySQL plus a profile that reads `DATABASE_URL` would fix it.
+2. **A MySQL run has still never happened.** The `h2` profile unblocked local work, but
+   nobody has started the app against real MySQL. Worth one run before the demo.
+   For a backend deploy, the datasource still needs to read `DATABASE_URL` from the
+   environment — `application.properties` is gitignored, so a deploy host gets no config
+   file at all. The `h2` profile already reads `AI_SERVICE_URL` and `PORT` this way.
 3. Port 3308 is non-standard. Fine locally, but say so in the README.
 
 ### Member 1 — `frontend/`
@@ -121,8 +189,8 @@ the bundle, building without it keeps the localhost fallback.
 6. The 1.3 MB chunk warning is fine for a local demo.
 
 ### Whole team
-1. **A real end-to-end run has never happened** — Spring Boot ↔ AI service ↔ Hindsight,
-   stubs off. Blocked on MySQL. This is the biggest remaining risk, ahead of deployment.
+1. ~~A real end-to-end run has never happened~~ — **done on 18 December**, see above.
+   Still untested: the backend against real MySQL, and anything deployed.
 2. **Content deliverables have no owner**: the article, one social post per member, and
    one public YouTube team video. Rules worth re-reading — any article or post mentioning
    "hackathon" in the title or body, hashtags included, is **disqualified**. No
