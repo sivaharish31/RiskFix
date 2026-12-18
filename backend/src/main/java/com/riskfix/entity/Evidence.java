@@ -21,6 +21,10 @@ public class Evidence {
 
     private String findingCode;
 
+    private String controlCode;
+
+    private String observedAt;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     private EvidenceStatus status;

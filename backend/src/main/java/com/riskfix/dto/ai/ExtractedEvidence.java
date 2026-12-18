@@ -8,7 +8,9 @@ import lombok.AllArgsConstructor;
 @NoArgsConstructor
 @AllArgsConstructor
 public class ExtractedEvidence {
-    private String description;
+    private String controlCode;
     private String findingCode;
-    private String status;
+    private String description;
+    private String evidenceStatus;
+    private String observedAt;
 }

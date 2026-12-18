@@ -84,8 +84,8 @@ public class DocumentService {
 
         AiExtractResponse aiExtract = aiExtractOpt.get();
 
-        // 5. Validate and persist findings
-        List<Finding> savedFindings = new ArrayList<>();
+        // 5. Upsert findings — insert new, update severity/status when code already exists
+        List<Finding> processedFindings = new ArrayList<>();
         List<ExtractedFinding> validFindings = new ArrayList<>();
         if (aiExtract.getFindings() != null) {
             for (ExtractedFinding ef : aiExtract.getFindings()) {
@@ -93,23 +93,33 @@ public class DocumentService {
                     log.warn("Dropping invalid AI-extracted finding: {}", ef);
                     continue;
                 }
-                // Skip if code already exists (demo data or previous upload)
-                if (findingRepository.findByCode(ef.getCode()).isPresent()) {
-                    log.debug("Finding {} already exists, skipping", ef.getCode());
-                    continue;
+                Optional<Finding> existing = findingRepository.findByCode(ef.getCode());
+                Finding f;
+                if (existing.isPresent()) {
+                    f = existing.get();
+                    f.setSeverity(FindingSeverity.valueOf(ef.getSeverity()));
+                    f.setStatus(FindingStatus.valueOf(ef.getStatus()));
+                    if (ef.getDescription() != null) f.setDescription(ef.getDescription());
+                    if (ef.getAuditYear() != null) f.setAuditYear(ef.getAuditYear());
+                    if (ef.getControlCode() != null) f.setControlCode(ef.getControlCode());
+                    f.setSourceDocument(doc);
+                    f = findingRepository.save(f);
+                    log.info("Updated finding {}", ef.getCode());
+                } else {
+                    f = findingRepository.save(Finding.builder()
+                            .code(ef.getCode())
+                            .title(ef.getTitle())
+                            .description(ef.getDescription())
+                            .severity(FindingSeverity.valueOf(ef.getSeverity()))
+                            .status(FindingStatus.valueOf(ef.getStatus()))
+                            .auditYear(ef.getAuditYear())
+                            .controlCode(ef.getControlCode())
+                            .sourceDocument(doc)
+                            .demoData(false)
+                            .build());
+                    log.info("Inserted finding {}", ef.getCode());
                 }
-                Finding f = findingRepository.save(Finding.builder()
-                        .code(ef.getCode())
-                        .title(ef.getTitle())
-                        .description(ef.getDescription())
-                        .severity(FindingSeverity.valueOf(ef.getSeverity()))
-                        .status(FindingStatus.valueOf(ef.getStatus()))
-                        .auditYear(ef.getAuditYear())
-                        .controlCode(ef.getControlCode())
-                        .sourceDocument(doc)
-                        .demoData(false)
-                        .build());
-                savedFindings.add(f);
+                processedFindings.add(f);
                 validFindings.add(ef);
             }
         }
@@ -140,21 +150,26 @@ public class DocumentService {
             }
         }
 
-        // 7. Persist evidence
+        // 7. Persist evidence — map evidenceStatus correctly
         List<ExtractedEvidence> validEvidence = new ArrayList<>();
         if (aiExtract.getEvidence() != null) {
             for (ExtractedEvidence ee : aiExtract.getEvidence()) {
-                if (ee.getStatus() == null) continue;
+                if (ee.getEvidenceStatus() == null) {
+                    log.warn("Dropping evidence for {} — missing evidenceStatus", ee.getFindingCode());
+                    continue;
+                }
                 try {
                     evidenceRepository.save(Evidence.builder()
                             .description(ee.getDescription())
                             .findingCode(ee.getFindingCode())
-                            .status(EvidenceStatus.valueOf(ee.getStatus()))
+                            .controlCode(ee.getControlCode())
+                            .observedAt(ee.getObservedAt())
+                            .status(EvidenceStatus.valueOf(ee.getEvidenceStatus()))
                             .demoData(false)
                             .build());
                     validEvidence.add(ee);
                 } catch (IllegalArgumentException e) {
-                    log.warn("Dropping evidence — invalid status: {}", e.getMessage());
+                    log.warn("Dropping evidence — invalid evidenceStatus: {}", e.getMessage());
                 }
             }
         }
@@ -173,7 +188,7 @@ public class DocumentService {
         doc.setStatus(DocumentStatus.PROCESSED);
         documentRepository.save(doc);
 
-        return new UploadResponseDto(doc.getId(), filename, "PROCESSED", savedFindings.size());
+        return new UploadResponseDto(doc.getId(), filename, "PROCESSED", processedFindings.size());
     }
 
     private boolean isValidExtractedFinding(ExtractedFinding ef) {

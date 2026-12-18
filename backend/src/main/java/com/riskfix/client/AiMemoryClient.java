@@ -107,4 +107,17 @@ public class AiMemoryClient {
             return Collections.emptyList();
         }
     }
+
+    public Optional<AiRecurringResponse> getRecurringPatterns() {
+        try {
+            AiRecurringResponse response = aiRestClient.get()
+                    .uri("/patterns/recurring?min_years=2")
+                    .retrieve()
+                    .body(AiRecurringResponse.class);
+            return Optional.ofNullable(response);
+        } catch (Exception e) {
+            log.warn("AI service /patterns/recurring call failed: {}", e.getMessage());
+            return Optional.empty();
+        }
+    }
 }
