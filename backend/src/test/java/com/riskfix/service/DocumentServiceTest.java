@@ -159,4 +159,63 @@ class DocumentServiceTest {
 
         verify(evidenceRepository, never()).save(any());
     }
+
+    /**
+     * The demo's middle step. A remediation report states status but NOT severity, so the
+     * AI service correctly returns severity=null. The existing finding must keep the
+     * severity the original audit established and still take the new status.
+     */
+    @Test
+    void remediationWithNullSeverityUpdatesStatusAndKeepsSeverity() {
+        savedDoc();
+        when(textExtractionService.extractText(any())).thenReturn("x".repeat(300));
+
+        Finding existing = Finding.builder()
+                .id(10L).code("FIND-001").title("Inconsistent privileged access reviews")
+                .severity(FindingSeverity.HIGH).status(FindingStatus.OPEN)
+                .auditYear(2024).controlCode("AC-01").demoData(false).build();
+        when(findingRepository.findByCode("FIND-001")).thenReturn(Optional.of(existing));
+        when(findingRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        // severity null, as a real remediation document yields
+        ExtractedFinding remediated = new ExtractedFinding("FIND-001", null,
+                "Quarterly access reviews introduced", null, "REMEDIATED", 2025, "AC-01");
+        AiExtractResponse aiResp = new AiExtractResponse(List.of(remediated), List.of(), List.of());
+        when(aiMemoryClient.extract(any())).thenReturn(Optional.of(aiResp));
+        when(aiMemoryClient.retain(any())).thenReturn(Optional.of(new AiRetainResponse(1, List.of())));
+
+        UploadResponseDto result = documentService.uploadDocument(pdf());
+
+        assertThat(result.findingsExtracted()).isEqualTo(1);
+
+        ArgumentCaptor<Finding> captor = ArgumentCaptor.forClass(Finding.class);
+        verify(findingRepository).save(captor.capture());
+        Finding updated = captor.getValue();
+        assertThat(updated.getStatus()).isEqualTo(FindingStatus.REMEDIATED);
+        assertThat(updated.getSeverity()).isEqualTo(FindingSeverity.HIGH);
+        assertThat(updated.getAuditYear()).isEqualTo(2025);
+    }
+
+    /**
+     * severity and status are NOT NULL columns, so a finding code never seen before
+     * cannot be inserted without them. It is skipped with a warning rather than failing
+     * the whole upload.
+     */
+    @Test
+    void newFindingWithNullSeverityIsSkipped() {
+        savedDoc();
+        when(textExtractionService.extractText(any())).thenReturn("x".repeat(300));
+        when(findingRepository.findByCode("FIND-404")).thenReturn(Optional.empty());
+
+        ExtractedFinding orphan = new ExtractedFinding("FIND-404", "Never audited", "Desc",
+                null, "REMEDIATED", 2025, "AC-01");
+        AiExtractResponse aiResp = new AiExtractResponse(List.of(orphan), List.of(), List.of());
+        when(aiMemoryClient.extract(any())).thenReturn(Optional.of(aiResp));
+        when(aiMemoryClient.retain(any())).thenReturn(Optional.of(new AiRetainResponse(0, List.of())));
+
+        UploadResponseDto result = documentService.uploadDocument(pdf());
+
+        assertThat(result.findingsExtracted()).isZero();
+        verify(findingRepository, never()).save(any());
+    }
 }

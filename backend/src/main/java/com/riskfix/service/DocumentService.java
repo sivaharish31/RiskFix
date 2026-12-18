@@ -97,8 +97,11 @@ public class DocumentService {
                 Finding f;
                 if (existing.isPresent()) {
                     f = existing.get();
-                    f.setSeverity(FindingSeverity.valueOf(ef.getSeverity()));
-                    f.setStatus(FindingStatus.valueOf(ef.getStatus()));
+                    // Only overwrite what THIS document actually states. A remediation
+                    // report gives status but no severity, so a null severity must keep
+                    // the severity the original audit established, not wipe it.
+                    if (ef.getSeverity() != null) f.setSeverity(FindingSeverity.valueOf(ef.getSeverity()));
+                    if (ef.getStatus() != null) f.setStatus(FindingStatus.valueOf(ef.getStatus()));
                     if (ef.getDescription() != null) f.setDescription(ef.getDescription());
                     if (ef.getAuditYear() != null) f.setAuditYear(ef.getAuditYear());
                     if (ef.getControlCode() != null) f.setControlCode(ef.getControlCode());
@@ -106,6 +109,14 @@ public class DocumentService {
                     f = findingRepository.save(f);
                     log.info("Updated finding {}", ef.getCode());
                 } else {
+                    // severity and status are NOT NULL columns, so a brand-new finding
+                    // needs both. Skipping loudly beats a constraint violation that
+                    // would fail the whole upload.
+                    if (ef.getSeverity() == null || ef.getStatus() == null) {
+                        log.warn("Skipping new finding {} \u2014 document states no severity/status, "
+                                + "and no earlier audit recorded this code", ef.getCode());
+                        continue;
+                    }
                     f = findingRepository.save(Finding.builder()
                             .code(ef.getCode())
                             .title(ef.getTitle())
@@ -193,8 +204,11 @@ public class DocumentService {
 
     private boolean isValidExtractedFinding(ExtractedFinding ef) {
         if (ef.getCode() == null || ef.getCode().isBlank()) return false;
-        if (!isValidEnum(FindingSeverity.class, ef.getSeverity())) return false;
-        if (!isValidEnum(FindingStatus.class, ef.getStatus())) return false;
+        // A null field means the document did not state it, which is valid and expected:
+        // the AI service returns null rather than inventing a value. Only a value that is
+        // PRESENT and unparseable makes the finding invalid.
+        if (ef.getSeverity() != null && !isValidEnum(FindingSeverity.class, ef.getSeverity())) return false;
+        if (ef.getStatus() != null && !isValidEnum(FindingStatus.class, ef.getStatus())) return false;
         return true;
     }
 

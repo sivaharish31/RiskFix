@@ -11,7 +11,10 @@ import {
 import { RiskShield3D } from "./components/RiskShield3D";
 import "./App.css";
 
-const API = "http://localhost:8080";
+// Set VITE_API_URL at build time to point a deployed frontend at a deployed backend
+// (Cloudflare Pages / Vercel: add it as an environment variable). Unset, it falls
+// back to the local backend, so `npm run dev` keeps working with no setup.
+const API = import.meta.env.VITE_API_URL ?? "http://localhost:8080";
 
 /* ─── Types matching the frozen API contract ─── */
 
