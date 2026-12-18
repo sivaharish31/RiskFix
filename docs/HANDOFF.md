@@ -139,6 +139,61 @@ is taken, and the whole app then looks like the backend is down. Origins are now
 
 ---
 
+## 5. `backend/` — demo data no longer dies with the process (`h2` profile)
+
+### What was wrong
+
+The `h2` profile used `jdbc:h2:mem:`, so every restart emptied the database. It happened
+four times in one afternoon of integration work, and each recovery costs about a minute
+of Gemini extraction per document. Before a demo, that minute does not exist.
+
+### What changed
+
+`backend/src/main/resources/application-h2.properties`, one line:
+
+```diff
+-spring.datasource.url=jdbc:h2:mem:riskfix;DB_CLOSE_DELAY=-1;MODE=MySQL
++spring.datasource.url=jdbc:h2:file:${H2_FILE:./data/riskfix};MODE=MySQL;AUTO_SERVER=TRUE
+```
+
+The file lands in `backend/data/`, now gitignored. `AUTO_SERVER` lets the H2 console
+attach while the app holds the file. `H2_FILE` overrides the path for anyone launching
+the jar from somewhere other than `backend/`.
+
+**The test profile is untouched and still in-memory**, so tests stay isolated and leave
+no file behind.
+
+Verified: uploaded a document, killed the backend, restarted it, and the document, its
+findings and all five controls were still there — with no duplicate control codes across
+three starts. `mvnw test` → 29/29 green.
+
+A side benefit at demo time: deleting `backend/data/riskfix.mv.db` is now a clean reset.
+
+### Member 2 — please confirm
+
+1. The MySQL profile is unaffected; this only touches `h2`. Switching the demo to real
+   MySQL is still your call (#13).
+2. `backend/data/` is gitignored. If you would rather it sat elsewhere, say so.
+3. **Upload order currently rewrites history** — see the known issue below. That one is
+   yours and it is not trivial.
+
+### Known issue found while verifying this — upload order rewrites status
+
+`DocumentService` upserts a finding with whatever the newest document says, regardless of
+which audit year that document describes. Uploading the 2024 audit *after* the 2025
+remediation report silently rolls `FIND-001` back from `REMEDIATED/2025` to `OPEN/2024`.
+
+Measured: after uploading 2024 → 2025 → 2026 the three findings read correctly; after a
+later re-upload of the 2024 audit they all read `OPEN/2024` again.
+
+For the demo this only means uploading in chronological order. For a judge who uploads an
+old report last, the agent appears to forget a remediation it had already recorded — which
+is the one thing this product must not do. A fix would compare `auditYear` before
+overwriting status, and ignore a document that describes an earlier period than the one
+already recorded.
+
+---
+
 ## First successful end-to-end run — 18 December 2026
 
 Stubs off, against the real Hindsight bank `nexora-demo`.
