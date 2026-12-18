@@ -12,6 +12,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Query, Request
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
@@ -62,6 +63,20 @@ app = FastAPI(
         "compliance agent. Internal service — not public."
     ),
 )
+
+# Off unless ALLOWED_ORIGINS is set. The normal path is backend -> this service,
+# server-to-server, where CORS plays no part; this exists only for a deployment
+# where the browser must call this service directly. Exact origins, never "*",
+# because the Gemini and Hindsight keys live in this process.
+if settings.allowed_origins:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.allowed_origins,
+        allow_credentials=False,
+        allow_methods=["GET", "POST", "OPTIONS"],
+        allow_headers=["Content-Type"],
+    )
+    log.info("CORS enabled for: %s", ", ".join(settings.allowed_origins))
 
 
 # --------------------------------------------------------------------------
