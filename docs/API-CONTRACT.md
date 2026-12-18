@@ -240,7 +240,17 @@ Layer 2 (ai-memory, port 8000)
 
   GET  /memory/model/timeline
        -> [ { snapshotId, capturedAt, afterDocument, content, contentFormat } ]
-       Oldest first. One snapshot per document ingested.
+       Oldest first. One snapshot per document ingested; re-uploading a document
+       replaces its snapshot in place rather than adding a duplicate.
+
+       `afterDocument` is the document whose ingest triggered the snapshot. It is
+       NOT a claim about what the agent knew at that point: a Hindsight bank is
+       cumulative and cannot be rewound, so on a bank that already holds later
+       audits an early snapshot will describe them too. Measured on nexora-demo,
+       all three snapshots named every finding code and every audit year.
+
+       For a timeline that really does deepen, point HINDSIGHT_BANK_ID at an
+       unused bank before the demo run so the bank starts empty. No code change.
 
 Layer 1 (backend, port 8080)
   GET  /api/memory/model            -> same object, passed through
