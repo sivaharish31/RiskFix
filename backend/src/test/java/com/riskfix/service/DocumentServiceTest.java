@@ -1,0 +1,162 @@
+package com.riskfix.service;
+
+import com.riskfix.client.AiMemoryClient;
+import com.riskfix.dto.UploadResponseDto;
+import com.riskfix.dto.ai.*;
+import com.riskfix.entity.*;
+import com.riskfix.repository.*;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.mock.web.MockMultipartFile;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.*;
+
+@ExtendWith(MockitoExtension.class)
+class DocumentServiceTest {
+
+    @Mock DocumentRepository documentRepository;
+    @Mock FindingRepository findingRepository;
+    @Mock ControlRepository controlRepository;
+    @Mock EvidenceRepository evidenceRepository;
+    @Mock TextExtractionService textExtractionService;
+    @Mock AiMemoryClient aiMemoryClient;
+
+    @InjectMocks DocumentService documentService;
+
+    private Document savedDoc() {
+        Document doc = Document.builder().id(1L).filename("test.pdf")
+                .uploadedAt(Instant.now()).status(DocumentStatus.UPLOADED).demoData(false).build();
+        when(documentRepository.save(any())).thenReturn(doc);
+        return doc;
+    }
+
+    private MockMultipartFile pdf() {
+        return new MockMultipartFile("file", "test.pdf", "application/pdf", new byte[0]);
+    }
+
+    @Test
+    void invalidAiSeverityDropped() {
+        savedDoc();
+        when(textExtractionService.extractText(any())).thenReturn("x".repeat(300));
+
+        ExtractedFinding bad = new ExtractedFinding("FIND-999", "Title", "Desc",
+                "SUPER_BAD_SEVERITY", "OPEN", 2024, "AC-01");
+        AiExtractResponse aiResp = new AiExtractResponse(List.of(bad), List.of(), List.of());
+        when(aiMemoryClient.extract(any())).thenReturn(Optional.of(aiResp));
+        when(aiMemoryClient.retain(any())).thenReturn(Optional.of(new AiRetainResponse(0, List.of())));
+
+        UploadResponseDto result = documentService.uploadDocument(pdf());
+
+        assertThat(result.findingsExtracted()).isZero();
+        verify(findingRepository, never()).save(any());
+    }
+
+    @Test
+    void controlWithNullNameIsDroppedGracefully() {
+        savedDoc();
+        when(textExtractionService.extractText(any())).thenReturn("x".repeat(300));
+
+        ExtractedControl nullNameControl = new ExtractedControl("AC-01", null, "ACTIVE", null, "VERIFIED");
+        AiExtractResponse aiResp = new AiExtractResponse(List.of(), List.of(nullNameControl), List.of());
+        when(aiMemoryClient.extract(any())).thenReturn(Optional.of(aiResp));
+        when(aiMemoryClient.retain(any())).thenReturn(Optional.of(new AiRetainResponse(0, List.of())));
+
+        UploadResponseDto result = documentService.uploadDocument(pdf());
+
+        assertThat(result.status()).isEqualTo("PROCESSED");
+        verify(controlRepository, never()).save(any());
+    }
+
+    @Test
+    void firstUploadInsertsFinding() {
+        savedDoc();
+        when(textExtractionService.extractText(any())).thenReturn("x".repeat(300));
+        when(findingRepository.findByCode("FIND-001")).thenReturn(Optional.empty());
+
+        ExtractedFinding ef = new ExtractedFinding("FIND-001",
+                "Inconsistent privileged access reviews", "Desc", "HIGH", "OPEN", 2024, "AC-01");
+        when(aiMemoryClient.extract(any())).thenReturn(
+                Optional.of(new AiExtractResponse(List.of(ef), List.of(), List.of())));
+        Finding saved = Finding.builder().id(10L).code("FIND-001").build();
+        when(findingRepository.save(any())).thenReturn(saved);
+        when(aiMemoryClient.retain(any())).thenReturn(Optional.of(new AiRetainResponse(1, List.of("mem_1"))));
+
+        UploadResponseDto result = documentService.uploadDocument(pdf());
+
+        assertThat(result.findingsExtracted()).isEqualTo(1);
+        verify(findingRepository).save(any());
+    }
+
+    @Test
+    void secondUploadUpdatesFindingSeverityAndStatus() {
+        savedDoc();
+        when(textExtractionService.extractText(any())).thenReturn("x".repeat(300));
+
+        Finding existing = Finding.builder().id(10L).code("FIND-001")
+                .severity(FindingSeverity.LOW).status(FindingStatus.OPEN)
+                .demoData(false).build();
+        when(findingRepository.findByCode("FIND-001")).thenReturn(Optional.of(existing));
+        when(findingRepository.save(any())).thenReturn(existing);
+
+        ExtractedFinding ef = new ExtractedFinding("FIND-001",
+                "Inconsistent privileged access reviews", "Updated desc",
+                "HIGH", "REMEDIATED", 2024, "AC-01");
+        when(aiMemoryClient.extract(any())).thenReturn(
+                Optional.of(new AiExtractResponse(List.of(ef), List.of(), List.of())));
+        when(aiMemoryClient.retain(any())).thenReturn(Optional.of(new AiRetainResponse(1, List.of("mem_2"))));
+
+        UploadResponseDto result = documentService.uploadDocument(pdf());
+
+        assertThat(result.findingsExtracted()).isEqualTo(1);
+        assertThat(existing.getSeverity()).isEqualTo(FindingSeverity.HIGH);
+        assertThat(existing.getStatus()).isEqualTo(FindingStatus.REMEDIATED);
+        verify(findingRepository).save(existing);
+    }
+
+    @Test
+    void evidencePersistsWithEvidenceStatusField() {
+        savedDoc();
+        when(textExtractionService.extractText(any())).thenReturn("x".repeat(300));
+
+        ExtractedEvidence ee = new ExtractedEvidence("AC-01", "FIND-001",
+                "Access logs reviewed", "VERIFIED", "2026-12-01T00:00:00Z");
+        when(aiMemoryClient.extract(any())).thenReturn(
+                Optional.of(new AiExtractResponse(List.of(), List.of(), List.of(ee))));
+        when(aiMemoryClient.retain(any())).thenReturn(Optional.of(new AiRetainResponse(1, List.of())));
+
+        documentService.uploadDocument(pdf());
+
+        ArgumentCaptor<Evidence> captor = ArgumentCaptor.forClass(Evidence.class);
+        verify(evidenceRepository).save(captor.capture());
+        Evidence persisted = captor.getValue();
+        assertThat(persisted.getStatus()).isEqualTo(EvidenceStatus.VERIFIED);
+        assertThat(persisted.getControlCode()).isEqualTo("AC-01");
+        assertThat(persisted.getFindingCode()).isEqualTo("FIND-001");
+        assertThat(persisted.getObservedAt()).isEqualTo("2026-12-01T00:00:00Z");
+    }
+
+    @Test
+    void evidenceWithNullEvidenceStatusIsDropped() {
+        savedDoc();
+        when(textExtractionService.extractText(any())).thenReturn("x".repeat(300));
+
+        ExtractedEvidence ee = new ExtractedEvidence("AC-01", "FIND-001", "Desc", null, null);
+        when(aiMemoryClient.extract(any())).thenReturn(
+                Optional.of(new AiExtractResponse(List.of(), List.of(), List.of(ee))));
+        when(aiMemoryClient.retain(any())).thenReturn(Optional.of(new AiRetainResponse(0, List.of())));
+
+        documentService.uploadDocument(pdf());
+
+        verify(evidenceRepository, never()).save(any());
+    }
+}
