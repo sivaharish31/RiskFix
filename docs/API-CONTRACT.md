@@ -114,6 +114,8 @@ share **no source files at all**, so they cannot conflict.
 ```
 GET  /health
        -> { status, geminiReachable, hindsightReachable, bankId }
+       status is the literal string "ok" when the service is healthy. The backend
+       treats "ok" and "UP" as healthy and anything else as DEGRADED.
 
 POST /extract
        { "documentId": 1, "filename": "x.pdf", "text": "<extracted text>" }

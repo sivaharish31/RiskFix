@@ -22,12 +22,18 @@ public class HealthController {
     @GetMapping("/health")
     public HealthResponseDto health() {
         Optional<AiHealthResponse> aiHealth = aiMemoryClient.getHealth();
+        // The AI service reports "ok" (FastAPI convention); accept "UP" too so neither
+        // side has to change if the other is restyled. Anything else is genuinely degraded.
         String aiStatus = aiHealth
-                .map(h -> "UP".equalsIgnoreCase(h.getStatus()) ? "UP" : "DEGRADED")
+                .map(h -> isHealthy(h.getStatus()) ? "UP" : "DEGRADED")
                 .orElse("DOWN");
         String hindsightStatus = aiHealth
                 .map(h -> Boolean.TRUE.equals(h.getHindsightReachable()) ? "UP" : "DOWN")
                 .orElse("UNKNOWN");
         return new HealthResponseDto("UP", aiStatus, hindsightStatus);
+    }
+
+    private static boolean isHealthy(String status) {
+        return "ok".equalsIgnoreCase(status) || "UP".equalsIgnoreCase(status);
     }
 }
