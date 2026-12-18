@@ -176,6 +176,37 @@ class CurrentRecords(BaseModel):
     controls: list[Control] = []
 
 
+class RiskLevel(str, Enum):
+    HIGH = "HIGH"
+    MEDIUM = "MEDIUM"
+    LOW = "LOW"
+
+
+class RemediationRisk(BaseModel):
+    """One finding whose remediation the evidence does not support."""
+
+    findingCode: str
+    controlCode: str
+    # The AI service does not know control names; the backend fills this in from
+    # the Control table, exactly as it already does for RecurringFinding.
+    controlName: str | None = None
+    claimedStatus: str | None = None
+    evidenceStatus: EvidenceStatus | None = None
+    # null means nothing was ever verified, which is worse than stale, not better.
+    lastVerifiedAt: datetime | None = None
+    monthsSinceVerified: int | None = None
+    riskLevel: RiskLevel
+    reason: str
+    # The finding code this control later reappeared as, when it did.
+    recurredAs: str | None = None
+
+
+class RemediationRiskResponse(BaseModel):
+    generatedAt: datetime = Field(default_factory=lambda: datetime.now(tz=timezone.utc))
+    staleAfterMonths: int
+    atRisk: list[RemediationRisk] = []
+
+
 class AnswerRequest(BaseModel):
     question: str = Field(min_length=1)
     records: CurrentRecords = CurrentRecords()

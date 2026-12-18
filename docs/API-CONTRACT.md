@@ -287,9 +287,13 @@ Layer 2
                        lastVerifiedAt, monthsSinceVerified, riskLevel, reason,
                        recurredAs } ] }
       riskLevel:  HIGH | MEDIUM | LOW
-      reason:     one plain sentence, traceable to a record or a memory
+      reason:     one plain sentence, traceable to a record or a memory.
+                  Assembled deterministically from established facts, with no
+                  model call, so it is never markdown and never invented.
       recurredAs: finding code this later reappeared as, or null
       lastVerifiedAt / monthsSinceVerified: null when nothing was ever verified
+      controlName: present but always null from this layer, for the backend to
+                  fill in; same arrangement as RecurringFinding
 
 Layer 1
   GET /api/risk/remediation

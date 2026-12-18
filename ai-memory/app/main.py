@@ -23,10 +23,12 @@ from .gemini import GeminiError, gemini_reachable
 from .ingestion import retain_document
 from .memory import close_client, hindsight_reachable, list_recent, search_memories
 from .patterns import detect_recurring_findings
+from .risk import DEFAULT_STALE_AFTER_MONTHS, assess_remediation_risk
 from .models import (
     AnswerRequest,
     AnswerResponse,
     ErrorResponse,
+    RemediationRiskResponse,
     ExtractRequest,
     ExtractResponse,
     HealthResponse,
@@ -223,6 +225,31 @@ def patterns_recurring(
     if settings.stub_memory:
         return RecurringResponse(patterns=[], auditYearsCovered=[], controlsWithFindings=0)
     return detect_recurring_findings(min_years=min_years)
+
+
+@app.get("/risk/remediation", response_model=RemediationRiskResponse)
+def risk_remediation(
+    stale_after_months: int = Query(
+        default=DEFAULT_STALE_AFTER_MONTHS,
+        ge=1,
+        le=120,
+        description="Months after which verified evidence is treated as stale",
+    ),
+) -> RemediationRiskResponse:
+    """Findings whose remediation the current evidence does not support.
+
+    A remediation that was recorded but never independently verified is the gap
+    this exists to surface, and it is only visible across audit cycles.
+
+    Scope and score are both deterministic: a finding is in scope only where a
+    remediation cycle demonstrably happened, and riskLevel comes from a fixed
+    table, never from the model. An empty `atRisk` therefore means every recorded
+    remediation is backed by current verified evidence - a real answer, not a
+    failure.
+    """
+    if settings.stub_memory:
+        return RemediationRiskResponse(staleAfterMonths=stale_after_months, atRisk=[])
+    return assess_remediation_risk(stale_after_months=stale_after_months)
 
 
 @app.get("/")
