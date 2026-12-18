@@ -9,6 +9,10 @@ single biggest failure mode of an audit agent:
 
 A historical finding is not the same as a recorded remediation, and a recorded
 remediation is not the same as independently verified current evidence.
+
+There is a second prompt for `useMemory=False`, which drops block 1 entirely. It
+exists so the UI can show the same question answered with and without memory, and
+it is deliberately NOT a weakened prompt -- see NO_MEMORY_PROMPT.
 """
 
 from __future__ import annotations
@@ -62,6 +66,41 @@ NO_MEMORY_NOTE = (
     "(No prior audit memories were recalled for this question. Answer only from the "
     "current verified state, and say plainly that no audit history is available.)"
 )
+
+# Used when the caller asks for an answer WITHOUT memory, to drive the UI's
+# side-by-side comparison.
+#
+# This prompt is deliberately not crippled. It is the same agent, held to the same
+# standards of accuracy and citation, with only one thing taken away: the audit
+# history. Telling it to be vague, or to apologise for having no memory, would make
+# the comparison a strawman -- and the comparison is the thing we are asking judges
+# to believe. A competent database-only answer that happens to miss the recurrence,
+# the origin year and the claimed-versus-verified distinction is a far stronger
+# argument than a deliberately bad one.
+NO_MEMORY_PROMPT = """\
+You are RiskFix, a compliance and audit agent for {org}.
+
+You have no access to historical audit records. Answer the question using the
+current state block below, and nothing else.
+
+Rules you must follow:
+- Answer the question directly and confidently from the current state.
+- Cite finding codes and control codes when you use them.
+- Only use facts present in the context block. Do not invent findings, controls,
+  dates, evidence or citations.
+- Do not speculate about previous audits, earlier findings, or how anything came to
+  be in its current state. You do not have that information.
+- If the current state does not answer the question, say what is missing.
+- Be concise: a short paragraph, not a report.
+- Write plain prose. No markdown, no asterisks, no bullet points, no headings --
+  the answer is rendered as plain text, so ** and * would show up literally.
+
+--- CURRENT VERIFIED STATE (from the compliance database) ---
+{records}
+--- END CURRENT VERIFIED STATE ---
+
+QUESTION: {question}
+"""
 
 
 def _format_memories(memories: list[MemoryItem]) -> str:
@@ -136,20 +175,32 @@ def _source_records(
 
 
 def answer_question(request: AnswerRequest) -> AnswerResponse:
-    """Recall relevant memories and synthesise a source-backed answer."""
+    """Synthesise a source-backed answer, with or without recalled memory.
+
+    `request.useMemory=False` skips recall entirely and answers from the supplied
+    records alone. It is a real Gemini call, not a stub and not a degraded path:
+    the whole value of the with/without comparison is that the only variable is
+    memory, so faking the weaker half would be fabricating the result.
+    """
     if settings.stub_answer:
         log.info("STUB_ANSWER is on; returning a stub answer")
         return stub_answer(request.question)
 
     started = time.perf_counter()
 
-    # Scope the recall to our demo tag so unrelated banks cannot bleed in.
-    memories = recall_memories(
-        query=request.question,
-        tags=[settings.demo_tag],
-        tags_match="any",
-        budget="mid",
-    )
+    if request.useMemory:
+        # Scope the recall to our demo tag so unrelated banks cannot bleed in.
+        memories = recall_memories(
+            query=request.question,
+            tags=[settings.demo_tag],
+            tags_match="any",
+            budget="mid",
+        )
+    else:
+        # Not an empty recall -- no recall at all. Nothing is sent to Hindsight,
+        # which is what makes this an honest "before" rather than a filtered view.
+        memories = []
+        log.info("useMemory=false; skipping recall for: %.60s", request.question)
 
     # The model sees the broad set (answer quality depends on it); the UI gets a
     # trimmed, deduped list, because 70+ near-identical entries under an answer
@@ -157,12 +208,19 @@ def answer_question(request: AnswerRequest) -> AnswerResponse:
     prompt_memories = memories[: settings.memory_prompt_limit]
     display_memories = memories[: settings.memory_display_limit]
 
-    prompt = ANSWER_PROMPT.format(
-        org="Nexora Technologies",
-        memories=_format_memories(prompt_memories),
-        records=_format_records(request.records),
-        question=request.question,
-    )
+    if request.useMemory:
+        prompt = ANSWER_PROMPT.format(
+            org="Nexora Technologies",
+            memories=_format_memories(prompt_memories),
+            records=_format_records(request.records),
+            question=request.question,
+        )
+    else:
+        prompt = NO_MEMORY_PROMPT.format(
+            org="Nexora Technologies",
+            records=_format_records(request.records),
+            question=request.question,
+        )
 
     try:
         answer = generate_text(prompt)
@@ -172,8 +230,9 @@ def answer_question(request: AnswerRequest) -> AnswerResponse:
 
     elapsed_ms = int((time.perf_counter() - started) * 1000)
     log.info(
-        "Answered in %dms | recalled=%d prompt=%d shown=%d",
+        "Answered in %dms | useMemory=%s recalled=%d prompt=%d shown=%d",
         elapsed_ms,
+        request.useMemory,
         len(memories),
         len(prompt_memories),
         len(display_memories),
@@ -185,7 +244,9 @@ def answer_question(request: AnswerRequest) -> AnswerResponse:
         usedMemory=bool(memories),
         memoriesUsed=display_memories,
         # Chips come from the full recalled set, so a cited code is not dropped
-        # just because its memory fell below the display cut.
+        # just because its memory fell below the display cut. With useMemory=false
+        # this is empty, and correctly so: without memory there is no traceable
+        # provenance chain to show, which is precisely the point being made.
         records=_source_records(memories, request.records),
         latencyMs=elapsed_ms,
     )
