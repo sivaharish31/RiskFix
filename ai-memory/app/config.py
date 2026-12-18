@@ -92,6 +92,10 @@ class Settings:
         # narrative before giving up and snapshotting whatever is current.
         self.refresh_wait_s: float = float(os.getenv("REFRESH_WAIT_S", "75"))
 
+        # One reflect call for the readiness briefing costs ~79k tokens and ~10s,
+        # so the result is cached rather than rebuilt per page load.
+        self.readiness_cache_s: float = float(os.getenv("READINESS_CACHE_S", "600"))
+
         self.demo_tag: str = "demo:true"
         self.request_timeout_s: float = float(os.getenv("REQUEST_TIMEOUT_S", "20"))
 
