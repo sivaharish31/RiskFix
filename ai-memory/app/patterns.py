@@ -24,7 +24,7 @@ from collections import defaultdict
 
 from .config import settings
 from .gemini import GeminiError, generate_text
-from .memory import dedupe_memories, get_client, list_item_to_memory
+from .memory import dedupe_memories, get_client, list_item_to_memory, MemoryUnavailableError
 from .models import (
     EvidenceStatus,
     MemoryItem,
@@ -89,10 +89,15 @@ def _tag_values(item: MemoryItem, prefix: str) -> list[str]:
 
 
 def _fetch(tag: str, limit: int = 300) -> list[MemoryItem]:
-    """Fetch memories carrying a tag. Returns [] rather than raising."""
+    """Fetch memories carrying a tag.
+
+    Returns [] only when the bank genuinely holds none. If Hindsight cannot be
+    read at all it raises MemoryUnavailableError, so an outage is never mistaken
+    for "no findings" and reported as a reassuring empty success.
+    """
     client = get_client()
     if client is None:
-        return []
+        raise MemoryUnavailableError("Hindsight client is not configured")
     try:
         response = client.list_memories(
             bank_id=settings.hindsight_bank_id,
@@ -102,7 +107,7 @@ def _fetch(tag: str, limit: int = 300) -> list[MemoryItem]:
         )
     except Exception:  # noqa: BLE001
         log.exception("list_memories failed for tag %s", tag)
-        return []
+        raise MemoryUnavailableError(f"Hindsight list_memories failed for {tag}") from None
     items = [list_item_to_memory(i) for i in (getattr(response, "items", None) or [])]
     return [i for i in items if i.text]
 

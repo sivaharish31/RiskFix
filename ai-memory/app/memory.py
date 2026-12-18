@@ -27,8 +27,11 @@ RULES:
 
 from __future__ import annotations
 
+import asyncio
+import inspect
 import logging
 import re
+import threading
 from datetime import datetime, timezone
 from typing import Any
 
@@ -36,6 +39,16 @@ from .config import settings
 from .models import MemoryItem, MemoryType
 
 log = logging.getLogger(__name__)
+
+
+class MemoryUnavailableError(RuntimeError):
+    """Hindsight could not be read. Distinct from "the bank holds nothing".
+
+    Endpoints that derive an answer purely from stored memories (recurring
+    findings, remediation risk) must not turn this into an empty result: an
+    unreachable memory that reads as "nothing at risk" is the one failure a
+    compliance tool cannot afford. They raise it, and main.py maps it to a 503.
+    """
 
 try:  # pragma: no cover - import guard
     from hindsight_client import Hindsight  # type: ignore
@@ -72,6 +85,53 @@ def describe_api_error(exc: Exception) -> str:
     return " - ".join(parts)
 
 
+class _LoopBoundClient:
+    """Run every Hindsight call on ONE dedicated event loop, from any thread.
+
+    hindsight-client is async underneath. Its sync methods do
+    asyncio.get_event_loop().run_until_complete(...) on whichever thread calls
+    them, while the aiohttp session is cached and bound to the loop it was first
+    used on. FastAPI runs sync endpoints on a pool of worker threads, so a call
+    from any thread other than the first fails with
+
+        RuntimeError: Timeout context manager should be used inside a task
+
+    It stays hidden because anyio reuses an idle worker thread for serial
+    requests, so one-at-a-time testing always passes; two requests in flight at
+    once -- a dashboard loading several screens -- do not. The same mechanism
+    broke every memory call in #26, and for a long time the failure was logged
+    and turned into an empty result.
+
+    So the proxy owns one loop on one thread, maps each sync method to the SDK's
+    async twin (`recall` -> `arecall`) and submits it there. Calls from many
+    threads still run concurrently on that loop; none can land on the wrong one.
+    """
+
+    def __init__(self, real: Any) -> None:
+        self._real = real
+        self._loop = asyncio.new_event_loop()
+        self._thread = threading.Thread(
+            target=self._loop.run_forever, name="hindsight-loop", daemon=True
+        )
+        self._thread.start()
+
+    def _submit(self, coro: Any) -> Any:
+        return asyncio.run_coroutine_threadsafe(coro, self._loop).result()
+
+    def __getattr__(self, name: str) -> Any:
+        attr = getattr(self._real, name)
+        twin = getattr(self._real, "a" + name, None)
+        if callable(attr) and twin is not None and inspect.iscoroutinefunction(twin):
+            return lambda *args, **kwargs: self._submit(twin(*args, **kwargs))
+        return attr
+
+    def close(self) -> None:
+        try:
+            self._submit(self._real.aclose())
+        finally:
+            self._loop.call_soon_threadsafe(self._loop.stop)
+
+
 def get_client() -> Any | None:
     """Return a cached Hindsight client, or None if it cannot be constructed."""
     global _client
@@ -81,10 +141,12 @@ def get_client() -> Any | None:
         log.warning("hindsight-client is not installed; memory operations disabled")
         return None
     try:
-        _client = Hindsight(  # type: ignore[misc]
-            base_url=settings.hindsight_base_url,
-            api_key=settings.hindsight_api_key,
-            timeout=settings.request_timeout_s,
+        _client = _LoopBoundClient(
+            Hindsight(  # type: ignore[misc]
+                base_url=settings.hindsight_base_url,
+                api_key=settings.hindsight_api_key,
+                timeout=settings.request_timeout_s,
+            )
         )
     except Exception:  # noqa: BLE001
         log.exception("Could not construct the Hindsight client")
