@@ -11,7 +11,7 @@ import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import BackgroundTasks, FastAPI, Query, Request
+from fastapi import FastAPI, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -25,8 +25,8 @@ from .memory import close_client, hindsight_reachable, list_recent, search_memor
 from .mental_model import (
     get_model,
     load_snapshots,
-    refresh_and_snapshot,
     refresh_model,
+    snapshot_now,
 )
 from .patterns import detect_recurring_findings
 from .readiness import build_readiness
@@ -181,18 +181,22 @@ def extract(request: ExtractRequest) -> ExtractResponse:
 # Memory ingestion
 # --------------------------------------------------------------------------
 @app.post("/retain", response_model=RetainResponse)
-def retain(request: RetainRequest, background: BackgroundTasks) -> RetainResponse:
+def retain(request: RetainRequest) -> RetainResponse:
     """Write a document's extracted compliance data into Hindsight.
 
-    Afterwards, rebuild the mental model and record the result as a timeline
-    snapshot -- in the background, because Hindsight takes tens of seconds to
-    regenerate the narrative and the backend's read timeout is 20s. The upload
-    must not wait on it, and a failed snapshot must never fail an upload.
+    Afterwards, record a timeline snapshot and ask Hindsight to rebuild the
+    narrative. Both happen ON THIS REQUEST and both are fast: the rebuild is
+    queued server-side and returns at once, and the snapshot reads what is
+    currently stored rather than waiting for the new version.
+
+    This used to run in a FastAPI background task, which broke everything -- see
+    snapshot_now() in mental_model.py. Never move Hindsight calls off the request
+    path without making the whole service async.
     """
     log.info("POST /retain documentId=%s file=%s", request.documentId, request.filename)
     response = retain_document(request)
     if not settings.stub_memory:
-        background.add_task(refresh_and_snapshot, request.filename)
+        snapshot_now(request.filename)
     return response
 
 

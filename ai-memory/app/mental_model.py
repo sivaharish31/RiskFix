@@ -56,7 +56,6 @@ from __future__ import annotations
 import json
 import logging
 import threading
-import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -68,12 +67,7 @@ from .models import MentalModel, MentalModelRefresh, MentalModelSnapshot
 
 log = logging.getLogger(__name__)
 
-# One refresh-and-snapshot at a time. The demo uploads three documents within a
-# few seconds of each other and each refresh takes tens of seconds, so without
-# this the snapshots would be written out of order, or worse, each would capture
-# a narrative that already includes the next document.
-_refresh_lock = threading.Lock()
-# Guards the snapshot file against two threads writing it at once.
+# Guards the snapshot file against two requests writing it at once.
 _store_lock = threading.Lock()
 
 _cached_model_id: str | None = None
@@ -260,57 +254,57 @@ def save_snapshot(content: str, after_document: str | None) -> MentalModelSnapsh
     return snapshot
 
 
-def refresh_and_snapshot(after_document: str | None) -> None:
-    """Rebuild the narrative, wait for it, and record it. Runs in the background.
+def snapshot_now(after_document: str | None) -> MentalModelSnapshot | None:
+    """Record the current narrative and queue a rebuild. Runs on the request path.
 
-    Serialised, so three documents uploaded seconds apart still produce three
-    snapshots in order, each reflecting only the documents ingested before it.
-    Never raises: a failed snapshot must not affect the upload that triggered it.
+    WHY THIS IS NOT A BACKGROUND TASK -- this cost an afternoon, so it is written
+    down. The first version ran a refresh-and-wait in a FastAPI BackgroundTasks
+    job. hindsight-client is async underneath and drives it with
+    loop.run_until_complete, while its aiohttp session is cached and bound to the
+    loop it was created on. Running that from the background task's context left
+    the SHARED, process-wide client permanently broken:
+
+        RuntimeError: Timeout context manager should be used inside a task
+
+    Every Hindsight call then failed for the life of the process. Measured on a
+    fresh service: /patterns/recurring returned 3 patterns and /risk/remediation
+    3 findings; one /retain later, both returned 0. Worst of all, retain itself
+    failed, so uploads returned 200 while the agent silently stopped remembering.
+
+    So the snapshot now happens here, on the request thread, and does not wait:
+
+      * snapshot what is stored NOW -- one fast read, no polling
+      * then queue the rebuild, which Hindsight runs server-side and returns from
+        immediately, so the next upload's snapshot picks up this one's effect
+
+    A snapshot therefore lags its document by one rebuild. Given that the
+    timeline cannot show a progression on a cumulative bank anyway -- see the
+    note above -- that is an acceptable price for never breaking memory.
+
+    Never move Hindsight calls off the request path again without first making
+    the whole service async and using the SDK's a* methods throughout.
     """
-    with _refresh_lock:
-        try:
-            before = get_model()
-            baseline = before.content if before else None
-            baseline_at = before.lastRefreshedAt if before else None
+    try:
+        current = get_model()
+        if current is None:
+            log.warning("No mental model to snapshot after %s", after_document)
+            return None
 
-            result = refresh_model()
-            if result.status in {"unavailable", "failed"}:
-                log.warning(
-                    "Not snapshotting after %s: refresh %s",
-                    after_document,
-                    result.status,
-                )
-                return
+        snapshot = None
+        if current.content:
+            snapshot = save_snapshot(current.content, after_document)
+        else:
+            log.info(
+                "Narrative not generated yet; nothing to snapshot after %s",
+                after_document,
+            )
 
-            # Poll until Hindsight has actually rebuilt it. Comparing the refresh
-            # timestamp as well as the text matters: a rebuild can legitimately
-            # produce the same narrative, and waiting for text that never changes
-            # would burn the whole timeout.
-            deadline = time.monotonic() + settings.refresh_wait_s
-            current = None
-            while time.monotonic() < deadline:
-                time.sleep(5)
-                current = get_model()
-                if current is None or not current.content:
-                    continue
-                moved_on = (
-                    baseline_at is None
-                    or (
-                        current.lastRefreshedAt is not None
-                        and current.lastRefreshedAt > baseline_at
-                    )
-                    or current.content != baseline
-                )
-                if moved_on:
-                    break
-
-            if current is None or not current.content:
-                log.warning(
-                    "No narrative to snapshot after %s within %.0fs",
-                    after_document,
-                    settings.refresh_wait_s,
-                )
-                return
-            save_snapshot(current.content, after_document)
-        except Exception:  # noqa: BLE001
-            log.exception("refresh_and_snapshot failed after %s", after_document)
+        # Queue the rebuild so the next snapshot reflects this document.
+        result = refresh_model()
+        if result.status in {"unavailable", "failed"}:
+            log.warning("Rebuild not queued after %s: %s", after_document, result.status)
+        return snapshot
+    except Exception:  # noqa: BLE001
+        # A snapshot must never fail the upload that triggered it.
+        log.exception("snapshot_now failed after %s", after_document)
+        return None
