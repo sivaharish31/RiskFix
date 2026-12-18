@@ -179,6 +179,10 @@ class CurrentRecords(BaseModel):
 class AnswerRequest(BaseModel):
     question: str = Field(min_length=1)
     records: CurrentRecords = CurrentRecords()
+    # False skips recall entirely and answers from `records` alone. This drives
+    # the UI's with/without-memory comparison, so it must stay a real answer:
+    # see answering.NO_MEMORY_PROMPT.
+    useMemory: bool = True
 
 
 class SourceRecord(BaseModel):

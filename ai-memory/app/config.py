@@ -52,13 +52,24 @@ class Settings:
         self.memory_display_limit: int = int(os.getenv("MEMORY_DISPLAY_LIMIT", "8"))
         self.memory_prompt_limit: int = int(os.getenv("MEMORY_PROMPT_LIMIT", "40"))
 
-        # Browser origins allowed to call this service directly. EMPTY BY DESIGN:
-        # in the normal architecture only the Spring Boot backend calls this
-        # service, server-to-server, and the Gemini/Hindsight keys live here.
-        # Set ALLOWED_ORIGINS only for a deployment where the frontend must
-        # reach this service directly, and list exact origins, never "*".
+        # Browser origins allowed to call this service directly.
+        #
+        # Defaults to the two local Vite dev ports -- 5173, and 5174 which Vite
+        # falls back to when 5173 is taken -- so a teammate can clone, run, and
+        # have the frontend reach this service with no extra setup. A browser on
+        # localhost is the developer's own frontend, so this grants nothing that
+        # running the service locally did not already grant.
+        #
+        # In the shipped architecture only the Spring Boot backend calls this
+        # service, server-to-server, and the Gemini/Hindsight keys live here. A
+        # deployment must set ALLOWED_ORIGINS to its own frontend origin: exact
+        # origins only, never "*". Setting it to an empty string disables CORS.
         self.allowed_origins: list[str] = [
-            o.strip() for o in os.getenv("ALLOWED_ORIGINS", "").split(",") if o.strip()
+            o.strip()
+            for o in os.getenv(
+                "ALLOWED_ORIGINS", "http://localhost:5173,http://localhost:5174"
+            ).split(",")
+            if o.strip()
         ]
 
         self.demo_tag: str = "demo:true"
