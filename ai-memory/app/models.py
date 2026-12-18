@@ -176,6 +176,38 @@ class CurrentRecords(BaseModel):
     controls: list[Control] = []
 
 
+class MentalModel(BaseModel):
+    """Hindsight's synthesised narrative of the bank, as it stands now."""
+
+    id: str
+    name: str
+    sourceQuery: str | None = None
+    # null while a refresh is still queued. That is a valid state, not an error.
+    content: str | None = None
+    # The content really does contain ## and **, unlike /answer, which is plain
+    # prose. This is the one field in the API that must be rendered as markdown.
+    contentFormat: str = "markdown"
+    # Hindsight sets this when memories have arrived since the last refresh.
+    isStale: bool = False
+    lastRefreshedAt: datetime | None = None
+    createdAt: datetime | None = None
+
+
+class MentalModelRefresh(BaseModel):
+    status: str
+    operationId: str | None = None
+
+
+class MentalModelSnapshot(BaseModel):
+    """The narrative as it stood after one document was ingested."""
+
+    snapshotId: str
+    capturedAt: datetime
+    afterDocument: str | None = None
+    content: str
+    contentFormat: str = "markdown"
+
+
 class RiskLevel(str, Enum):
     HIGH = "HIGH"
     MEDIUM = "MEDIUM"

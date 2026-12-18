@@ -72,6 +72,26 @@ class Settings:
             if o.strip()
         ]
 
+        # ---- Mental model (Hindsight's self-updating narrative of the bank) ----
+        self.mental_model_name: str = os.getenv(
+            "MENTAL_MODEL_NAME", "Nexora compliance posture"
+        )
+        self.mental_model_query: str = os.getenv(
+            "MENTAL_MODEL_QUERY",
+            "What is Nexora Technologies' current compliance posture? Cover each "
+            "control, whether its findings were remediated, and whether remediation "
+            "was independently verified or only claimed.",
+        )
+        # Where the timeline snapshots live. Hindsight's own
+        # get_mental_model_history returns [] on our plan, so the before/after has
+        # to be recorded on our side; see mental_model.py.
+        self.snapshot_path: str = os.getenv(
+            "SNAPSHOT_PATH", "ai-memory/data/mental-model-snapshots.json"
+        )
+        # How long a background refresh waits for Hindsight to regenerate the
+        # narrative before giving up and snapshotting whatever is current.
+        self.refresh_wait_s: float = float(os.getenv("REFRESH_WAIT_S", "75"))
+
         self.demo_tag: str = "demo:true"
         self.request_timeout_s: float = float(os.getenv("REQUEST_TIMEOUT_S", "20"))
 

@@ -11,7 +11,7 @@ import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Query, Request
+from fastapi import BackgroundTasks, FastAPI, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -22,12 +22,21 @@ from .extraction import extract_from_text
 from .gemini import GeminiError, gemini_reachable
 from .ingestion import retain_document
 from .memory import close_client, hindsight_reachable, list_recent, search_memories
+from .mental_model import (
+    get_model,
+    load_snapshots,
+    refresh_and_snapshot,
+    refresh_model,
+)
 from .patterns import detect_recurring_findings
 from .risk import DEFAULT_STALE_AFTER_MONTHS, assess_remediation_risk
 from .models import (
     AnswerRequest,
     AnswerResponse,
     ErrorResponse,
+    MentalModel,
+    MentalModelRefresh,
+    MentalModelSnapshot,
     RemediationRiskResponse,
     ExtractRequest,
     ExtractResponse,
@@ -170,10 +179,19 @@ def extract(request: ExtractRequest) -> ExtractResponse:
 # Memory ingestion
 # --------------------------------------------------------------------------
 @app.post("/retain", response_model=RetainResponse)
-def retain(request: RetainRequest) -> RetainResponse:
-    """Write a document's extracted compliance data into Hindsight."""
+def retain(request: RetainRequest, background: BackgroundTasks) -> RetainResponse:
+    """Write a document's extracted compliance data into Hindsight.
+
+    Afterwards, rebuild the mental model and record the result as a timeline
+    snapshot -- in the background, because Hindsight takes tens of seconds to
+    regenerate the narrative and the backend's read timeout is 20s. The upload
+    must not wait on it, and a failed snapshot must never fail an upload.
+    """
     log.info("POST /retain documentId=%s file=%s", request.documentId, request.filename)
-    return retain_document(request)
+    response = retain_document(request)
+    if not settings.stub_memory:
+        background.add_task(refresh_and_snapshot, request.filename)
+    return response
 
 
 # --------------------------------------------------------------------------
@@ -225,6 +243,46 @@ def patterns_recurring(
     if settings.stub_memory:
         return RecurringResponse(patterns=[], auditYearsCovered=[], controlsWithFindings=0)
     return detect_recurring_findings(min_years=min_years)
+
+
+@app.get("/memory/model", response_model=MentalModel | None)
+def memory_model() -> MentalModel | None:
+    """Hindsight's synthesised narrative of the bank, as it stands now.
+
+    `content` is null while a refresh is still queued, and `isStale` is true once
+    memories have arrived since the last rebuild. Both are real states worth
+    showing: an agent that admits its understanding is out of date is behaving
+    correctly, not failing.
+
+    The content is markdown -- the one place in this API where it is. The plain
+    prose rule that applies to /answer does not apply here.
+    """
+    if settings.stub_memory:
+        return None
+    return get_model()
+
+
+@app.post("/memory/model/refresh", response_model=MentalModelRefresh)
+def memory_model_refresh() -> MentalModelRefresh:
+    """Ask Hindsight to rebuild the narrative.
+
+    Asynchronous: it returns as soon as the job is queued. Poll GET /memory/model
+    and expect 10-30 seconds.
+    """
+    if settings.stub_memory:
+        return MentalModelRefresh(status="unavailable", operationId=None)
+    return refresh_model()
+
+
+@app.get("/memory/model/timeline", response_model=list[MentalModelSnapshot])
+def memory_model_timeline() -> list[MentalModelSnapshot]:
+    """How the agent's understanding changed, oldest first.
+
+    One snapshot per document ingested, taken after Hindsight rebuilt the
+    narrative. These are ours, not Hindsight's: get_mental_model_history returns
+    [] on our plan, so a timeline built on it would always be empty.
+    """
+    return load_snapshots()
 
 
 @app.get("/risk/remediation", response_model=RemediationRiskResponse)
