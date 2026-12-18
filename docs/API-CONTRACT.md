@@ -198,3 +198,135 @@ The three states are deliberately different so one question can show the agent d
 Expected: recalls FIND-001 from memory, explains the 2024 issue, cites the quarterly-review
 remediation, confirms AC-01 evidence is currently verified, and notes that FIND-002's backup
 evidence still is not — with every claim traceable to a memory or a record.
+
+---
+
+## Phase 2 — the five locked features (frozen 18 December 2026)
+
+Five features were locked for the final build. Every field below was verified against
+`hindsight-client` 1.3.2 and the live `nexora-demo` bank before being written here —
+nothing in this section is guessed. Treat it as frozen: if you need a change, raise it
+in the issue, don't edit your side quietly.
+
+| # | Feature | Member 3 (ai-memory) | Member 2 (backend) | Member 1 (frontend) |
+|---|---|---|---|---|
+| F1 | Mental model + timeline | 3 endpoints | proxy | timeline screen |
+| F2 | Memory on/off, visible before/after | `useMemory` flag | pass-through + `/compare` | toggle + split view |
+| F3 | Evidence decay / remediation trust | scoring | proxy + `controlName` | risk panel |
+| F4 | Reflect readiness briefing | `reflect` | proxy | briefing card |
+| F5 | Memory provenance chips | — (data already sent) | — | clickable chips |
+
+### F1 — Mental model of the compliance posture
+
+Hindsight maintains a **mental model**: a synthesised, self-updating narrative built from
+the bank's memories. Verified on the live bank — `create_mental_model` returns
+`{mental_model_id, operation_id}`, content is generated asynchronously, and the body comes
+back as **markdown**.
+
+**Important:** `get_mental_model_history` is a real endpoint but returns `[]` on our plan,
+so Hindsight does **not** keep version history for us. The timeline is therefore built from
+snapshots **we** take after each document upload. Do not build the UI on Hindsight history.
+
+```
+Layer 2 (ai-memory, port 8000)
+  GET  /memory/model
+       -> { id, name, sourceQuery, content, contentFormat: "markdown",
+            isStale, lastRefreshedAt, createdAt }
+       content may be null while a refresh is still queued.
+
+  POST /memory/model/refresh
+       -> { status: "queued", operationId }
+       Asynchronous. Poll GET /memory/model; expect 10-30s.
+
+  GET  /memory/model/timeline
+       -> [ { snapshotId, capturedAt, afterDocument, content, contentFormat } ]
+       Oldest first. One snapshot per document ingested.
+
+Layer 1 (backend, port 8080)
+  GET  /api/memory/model            -> same object, passed through
+  POST /api/memory/model/refresh    -> same object, passed through
+  GET  /api/memory/model/timeline   -> same array, passed through
+```
+
+`contentFormat` is `"markdown"` and the content really does contain `##` and `**`.
+This is the one place in the app where markdown must be rendered rather than stripped —
+the `/answer` plain-prose rule does **not** apply to it.
+
+### F2 — Memory on/off (the visible before/after)
+
+```
+Layer 2
+  POST /answer
+       body gains:  useMemory: boolean   (optional, default true)
+       When false: skip recall entirely, answer from `records` only, and return
+       usedMemory: false with memoriesUsed: []. Never a stubbed or canned answer.
+
+Layer 1
+  POST /api/chat
+       body gains:  useMemory: boolean   (optional, default true)
+
+  POST /api/chat/compare        <-- new
+       body:  { question }
+       -> { question, withMemory: ChatResponse, withoutMemory: ChatResponse }
+       Backend calls /answer twice with the same question and the same records,
+       once with useMemory true and once false. One request so the UI cannot
+       accidentally compare two different questions.
+```
+
+### F3 — Evidence decay / remediation trust
+
+A finding whose status claims remediation but whose evidence is `MISSING` or
+`PENDING_VERIFICATION`, or whose last verified evidence has gone stale, is
+*remediation at risk*. `riskLevel` is derived, never invented.
+
+```
+Layer 2
+  GET /risk/remediation?stale_after_months=12
+      -> { generatedAt, staleAfterMonths,
+           atRisk: [ { findingCode, controlCode, claimedStatus, evidenceStatus,
+                       lastVerifiedAt, monthsSinceVerified, riskLevel, reason,
+                       recurredAs } ] }
+      riskLevel:  HIGH | MEDIUM | LOW
+      reason:     one plain sentence, traceable to a record or a memory
+      recurredAs: finding code this later reappeared as, or null
+      lastVerifiedAt / monthsSinceVerified: null when nothing was ever verified
+
+Layer 1
+  GET /api/risk/remediation
+      -> same object; backend adds controlName to each entry from the Control table
+         (the AI service does not know control names)
+```
+
+### F4 — Audit-readiness briefing (Hindsight `reflect`)
+
+`reflect` is a different operation from `recall`: it synthesises across the bank and
+returns `text`, `based_on` provenance and optional `structured_output`.
+
+```
+Layer 2
+  GET /readiness?target_year=2027
+      -> { targetYear, summary,
+           controls: [ { controlCode, riskLevel, rationale, evidenceGap,
+                         predictedRecurrence } ],
+           basedOn: [ MemoryItem ],
+           generatedAt }
+      predictedRecurrence is a boolean derived from recurrence + severity trend.
+      basedOn comes from reflect's own `based_on`, so every claim is traceable.
+
+Layer 1
+  GET /api/readiness?targetYear=2027
+      -> same object; backend adds controlName to each control entry
+```
+
+### F5 — Memory provenance chips
+
+No new endpoints. `POST /api/chat` already returns `memoriesUsed: [MemoryItem]`, where
+each item carries `id`, `text`, `type`, `createdAt`, `sourceDocument` and `tags`.
+Frontend work only: make each chip open the memory's full text, date, type and source.
+
+### Degradation rules (unchanged, and they still apply)
+
+Every Phase 2 endpoint follows the existing rule: if the AI service is unreachable the
+backend returns an empty but well-formed object, never a 500. An empty
+`atRisk: []` or `content: null` means "we could not tell", and the UI must say so rather
+than showing a reassuring blank.
