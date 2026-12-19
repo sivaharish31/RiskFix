@@ -5,10 +5,12 @@ import com.riskfix.client.AiMemoryClient;
 import com.riskfix.dto.ChatRecordDto;
 import com.riskfix.dto.ChatRequest;
 import com.riskfix.dto.MemoryItemDto;
+import com.riskfix.dto.ai.AiAnswerRequest;
 import com.riskfix.dto.ai.AiAnswerResponse;
 import com.riskfix.service.ControlService;
 import com.riskfix.service.FindingService;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.http.MediaType;
@@ -19,6 +21,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -125,5 +128,65 @@ class ChatControllerTest {
                         .content("{\"question\":\"" + oversized + "\"}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error").value("VALIDATION_ERROR"));
+    }
+
+    @Test
+    void compareEndpointSendsIdenticalRecordsWithOppositeMemoryFlag() throws Exception {
+        when(findingService.getAllFindings()).thenReturn(List.of());
+        when(controlService.getAllControls()).thenReturn(List.of());
+
+        AiAnswerResponse withMemResp = new AiAnswerResponse(
+                "With memory answer", true, List.of(), List.of());
+        AiAnswerResponse noMemResp = new AiAnswerResponse(
+                "Without memory answer", false, List.of(), List.of());
+        ArgumentCaptor<AiAnswerRequest> captor = ArgumentCaptor.forClass(AiAnswerRequest.class);
+        when(aiMemoryClient.answer(captor.capture()))
+                .thenReturn(Optional.of(withMemResp))
+                .thenReturn(Optional.of(noMemResp));
+
+        mvc.perform(post("/api/chat/compare")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"question\":\"test question\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.question").value("test question"))
+                .andExpect(jsonPath("$.withMemory.answer").value("With memory answer"))
+                .andExpect(jsonPath("$.withoutMemory.answer").value("Without memory answer"));
+
+        List<AiAnswerRequest> captured = captor.getAllValues();
+        assertThat(captured).hasSize(2);
+        assertThat(captured.get(0).getQuestion()).isEqualTo(captured.get(1).getQuestion());
+        assertThat(captured.get(0).getUseMemory()).isTrue();
+        assertThat(captured.get(1).getUseMemory()).isFalse();
+        assertThat(captured.get(0).getRecords()).isSameAs(captured.get(1).getRecords());
+    }
+
+    @Test
+    void compareReturns503WhenFirstAiCallFails() throws Exception {
+        when(findingService.getAllFindings()).thenReturn(List.of());
+        when(controlService.getAllControls()).thenReturn(List.of());
+        when(aiMemoryClient.answer(any())).thenReturn(Optional.empty());
+
+        mvc.perform(post("/api/chat/compare")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"question\":\"test\"}"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.error").value("AI_SERVICE_UNAVAILABLE"));
+    }
+
+    @Test
+    void compareReturns503WhenSecondAiCallFails() throws Exception {
+        when(findingService.getAllFindings()).thenReturn(List.of());
+        when(controlService.getAllControls()).thenReturn(List.of());
+        AiAnswerResponse firstResp = new AiAnswerResponse(
+                "First answer", true, List.of(), List.of());
+        when(aiMemoryClient.answer(any()))
+                .thenReturn(Optional.of(firstResp))
+                .thenReturn(Optional.empty());
+
+        mvc.perform(post("/api/chat/compare")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"question\":\"test\"}"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.error").value("AI_SERVICE_UNAVAILABLE"));
     }
 }

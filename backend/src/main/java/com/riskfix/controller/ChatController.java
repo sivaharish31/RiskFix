@@ -5,6 +5,7 @@ import com.riskfix.dto.*;
 import com.riskfix.dto.ai.AiAnswerRequest;
 import com.riskfix.dto.ai.AiAnswerRecords;
 import com.riskfix.dto.ai.AiAnswerResponse;
+import com.riskfix.exception.AiServiceException;
 import com.riskfix.service.ControlService;
 import com.riskfix.service.FindingService;
 import jakarta.validation.Valid;
@@ -38,7 +39,8 @@ public class ChatController {
 
         AiAnswerRequest aiReq = new AiAnswerRequest(
                 request.question(),
-                new AiAnswerRecords(findings, controls)
+                new AiAnswerRecords(findings, controls),
+                null
         );
 
         Optional<AiAnswerResponse> resp = aiMemoryClient.answer(aiReq);
@@ -62,5 +64,42 @@ public class ChatController {
                 r.getRecords() != null ? r.getRecords() : List.of(),
                 latencyMs
         );
+    }
+
+    @PostMapping("/chat/compare")
+    public ChatCompareResponseDto compare(@RequestBody @Valid ChatRequest request) {
+        List<FindingDto> findings = findingService.getAllFindings();
+        List<ControlDto> controls = controlService.getAllControls();
+        AiAnswerRecords records = new AiAnswerRecords(findings, controls);
+
+        long start1 = System.currentTimeMillis();
+        Optional<AiAnswerResponse> withMemOpt = aiMemoryClient.answer(
+                new AiAnswerRequest(request.question(), records, true));
+        long latency1 = System.currentTimeMillis() - start1;
+        if (withMemOpt.isEmpty()) {
+            throw new AiServiceException("AI service unavailable for comparison", null);
+        }
+
+        long start2 = System.currentTimeMillis();
+        Optional<AiAnswerResponse> noMemOpt = aiMemoryClient.answer(
+                new AiAnswerRequest(request.question(), records, false));
+        long latency2 = System.currentTimeMillis() - start2;
+        if (noMemOpt.isEmpty()) {
+            throw new AiServiceException("AI service unavailable for comparison", null);
+        }
+
+        return new ChatCompareResponseDto(
+                request.question(),
+                toResponseDto(withMemOpt.get(), latency1),
+                toResponseDto(noMemOpt.get(), latency2));
+    }
+
+    private ChatResponseDto toResponseDto(AiAnswerResponse r, long latencyMs) {
+        return new ChatResponseDto(
+                r.getAnswer(),
+                r.isUsedMemory(),
+                r.getMemoriesUsed() != null ? r.getMemoriesUsed() : List.of(),
+                r.getRecords() != null ? r.getRecords() : List.of(),
+                latencyMs);
     }
 }
