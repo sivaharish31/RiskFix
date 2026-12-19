@@ -155,7 +155,11 @@ def retain_document(request: RetainRequest) -> RetainResponse:
     for control in request.controls:
         memory_id = retain_memory(
             content=_control_sentence(control),
-            tags=build_tags(control_code=control.code, kind="policy"),
+            tags=build_tags(
+                control_code=control.code,
+                kind="policy",
+                evidence_status=control.evidenceStatus.value if control.evidenceStatus else None,
+            ),
             metadata={
                 "evidenceStatus": control.evidenceStatus.value if control.evidenceStatus else "",
                 "sourceFilename": request.filename,
@@ -183,6 +187,7 @@ def retain_document(request: RetainRequest) -> RetainResponse:
                 finding_code=evidence.findingCode,
                 control_code=evidence.controlCode,
                 kind="evidence",
+                evidence_status=evidence.evidenceStatus.value if evidence.evidenceStatus else None,
             ),
             metadata={
                 "evidenceStatus": evidence.evidenceStatus.value if evidence.evidenceStatus else "",
