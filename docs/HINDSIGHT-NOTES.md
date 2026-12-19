@@ -215,11 +215,19 @@ where the document states one. After this fix the bank held memories stamped 202
 Re-ingesting the same two documents **with the same `document_id`** rewrote 16 memories
 rather than adding 16 more.
 
-**Caveat, measured later:** through the backend, `document_id` is built from the backend's
-own document id, which increments on every upload, so uploading the same file twice stores
-its memories twice (133 to 148 memories across one afternoon of re-seeds). Recall
-deduplicates, so answers stay correct, but a re-seed adds to the bank rather than resetting
-it. Tracked as B3 in issue #29.
+**Caveat, measured later, since fixed:** through the backend, `document_id` used to be built
+from the backend's own document id, which increments on every upload, so uploading the same
+file twice stored its memories twice (133 to 151 memories across one afternoon of re-seeds).
+Measured on Hindsight: the same `document_id` replaces a memory, even when the content
+changes; a different id with identical content stores a duplicate. The key is now built from
+the **filename** (`ingestion.document_ref`, case and surrounding whitespace ignored), so a
+re-upload replaces its own memories. Verified by retaining one probe file under three backend
+ids, one with changed evidence status: 10 memories each time, no growth.
+
+Memories written **before** that change keep their old `doc:<number>:` keys, so the first
+re-seed after it adds one more set; every re-seed after that adds nothing. Recall
+deduplicates, so answers are unaffected. Hindsight cannot delete memories, so the only
+clean way to drop the old set is a fresh bank (see issue #29, item C).
 
 ### Gemini extraction notes
 
