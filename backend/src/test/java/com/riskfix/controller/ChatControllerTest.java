@@ -66,7 +66,7 @@ class ChatControllerTest {
 
         mvc.perform(post("/api/chat")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(new ChatRequest("test question"))))
+                        .content(objectMapper.writeValueAsString(new ChatRequest("test question", null))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.usedMemory").value(true))
                 .andExpect(jsonPath("$.memoriesUsed[0].id").value("mem_001"))
@@ -188,5 +188,71 @@ class ChatControllerTest {
                         .content("{\"question\":\"test\"}"))
                 .andExpect(status().isServiceUnavailable())
                 .andExpect(jsonPath("$.error").value("AI_SERVICE_UNAVAILABLE"));
+    }
+
+    // ── useMemory on /api/chat tests (Fix 3) ──────────────────────────────────
+
+    @Test
+    void chatWithUseMemoryOmittedDefaultsToTrue() throws Exception {
+        when(findingService.getAllFindings()).thenReturn(List.of());
+        when(controlService.getAllControls()).thenReturn(List.of());
+        ArgumentCaptor<AiAnswerRequest> captor = ArgumentCaptor.forClass(AiAnswerRequest.class);
+        when(aiMemoryClient.answer(captor.capture())).thenReturn(
+                Optional.of(new AiAnswerResponse("ans", true, List.of(), List.of())));
+
+        mvc.perform(post("/api/chat")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"question\":\"test\"}"))
+                .andExpect(status().isOk());
+
+        assertThat(captor.getValue().getUseMemory()).isTrue();
+    }
+
+    @Test
+    void chatWithUseMemoryTruePassesTrueToAi() throws Exception {
+        when(findingService.getAllFindings()).thenReturn(List.of());
+        when(controlService.getAllControls()).thenReturn(List.of());
+        ArgumentCaptor<AiAnswerRequest> captor = ArgumentCaptor.forClass(AiAnswerRequest.class);
+        when(aiMemoryClient.answer(captor.capture())).thenReturn(
+                Optional.of(new AiAnswerResponse("ans", true, List.of(), List.of())));
+
+        mvc.perform(post("/api/chat")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"question\":\"test\",\"useMemory\":true}"))
+                .andExpect(status().isOk());
+
+        assertThat(captor.getValue().getUseMemory()).isTrue();
+    }
+
+    @Test
+    void chatWithUseMemoryFalsePassesFalseToAi() throws Exception {
+        when(findingService.getAllFindings()).thenReturn(List.of());
+        when(controlService.getAllControls()).thenReturn(List.of());
+        ArgumentCaptor<AiAnswerRequest> captor = ArgumentCaptor.forClass(AiAnswerRequest.class);
+        when(aiMemoryClient.answer(captor.capture())).thenReturn(
+                Optional.of(new AiAnswerResponse("ans", false, List.of(), List.of())));
+
+        mvc.perform(post("/api/chat")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"question\":\"test\",\"useMemory\":false}"))
+                .andExpect(status().isOk());
+
+        assertThat(captor.getValue().getUseMemory()).isFalse();
+    }
+
+    @Test
+    void chatWithUseMemoryNullDefaultsToTrue() throws Exception {
+        when(findingService.getAllFindings()).thenReturn(List.of());
+        when(controlService.getAllControls()).thenReturn(List.of());
+        ArgumentCaptor<AiAnswerRequest> captor = ArgumentCaptor.forClass(AiAnswerRequest.class);
+        when(aiMemoryClient.answer(captor.capture())).thenReturn(
+                Optional.of(new AiAnswerResponse("ans", true, List.of(), List.of())));
+
+        mvc.perform(post("/api/chat")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"question\":\"test\",\"useMemory\":null}"))
+                .andExpect(status().isOk());
+
+        assertThat(captor.getValue().getUseMemory()).isTrue();
     }
 }

@@ -99,6 +99,64 @@ Browse the tables at <http://localhost:8080/h2-console> (JDBC URL
 `jdbc:h2:file:./data/riskfix;MODE=MySQL;AUTO_SERVER=TRUE`, user `sa`, no password) to
 show a judge the findings really did change in the database.
 
+## Running with real MySQL 8.4
+
+The backend defaults to MySQL (see `application.properties.example`). The H2 profile above
+is recommended for demos and local development without a MySQL install. To run against MySQL:
+
+**Prerequisites**
+
+- MySQL 8.4 running on port **3308** (non-default port to avoid colliding with any existing MySQL on 3306)
+- Database and user created:
+
+```sql
+CREATE DATABASE riskfix_db CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+CREATE USER 'riskfix_app'@'127.0.0.1' IDENTIFIED BY 'your-password';
+GRANT ALL ON riskfix_db.* TO 'riskfix_app'@'127.0.0.1';
+FLUSH PRIVILEGES;
+```
+
+**Start the backend** (default profile — no `-Dspring-boot.run.profiles=h2`)
+
+```powershell
+.\backend\mvnw.cmd -f backend\pom.xml spring-boot:run `
+  "-Dspring-boot.run.jvmArguments=-Djdk.net.unixdomain.tmpdir=$PWD\backend\target\afunix"
+```
+
+**Run the Flyway V2 migration** (makes `severity` nullable — required once per fresh database)
+
+```powershell
+.\backend\mvnw.cmd -f backend\pom.xml flyway:migrate `
+  -Dflyway.user=riskfix_app -Dflyway.password=your-password
+```
+
+Then verify:
+
+```powershell
+.\backend\mvnw.cmd -f backend\pom.xml flyway:info `
+  -Dflyway.user=riskfix_app -Dflyway.password=your-password
+```
+
+Expected output — both rows in State Success/Baseline with no Pending rows:
+
+```
+| Category  | Version | Description            | Type     | Installed On        | State    |
+|           | 1       | << Flyway Baseline >>  | BASELINE | 2026-12-19 11:44:56 | Baseline |
+| Versioned | 2       | make severity nullable | SQL      | 2026-12-19 11:44:56 | Success  |
+```
+
+Verify `severity` is nullable:
+
+```sql
+SELECT IS_NULLABLE, COLUMN_TYPE
+FROM information_schema.COLUMNS
+WHERE TABLE_NAME = 'findings' AND COLUMN_NAME = 'severity';
+-- Expected: IS_NULLABLE=YES, COLUMN_TYPE=enum('CRITICAL','HIGH','LOW','MEDIUM')
+```
+
+**Verified on 19 December 2026** against MySQL 8.4.13 on port 3308. Both migrations applied;
+`IS_NULLABLE=YES` confirmed. Schema validation (`ddl-auto=validate`) passes on backend startup.
+
 ## Known wrinkle for the frontend
 
 On a **first** load the dashboard can show the built-in offline fallback (3 findings dated

@@ -26,7 +26,7 @@ public class Finding {
     private String description;
 
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false)
+    @Column
     private FindingSeverity severity;
 
     @Enumerated(EnumType.STRING)

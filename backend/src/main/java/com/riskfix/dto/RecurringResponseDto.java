@@ -5,5 +5,6 @@ import java.util.List;
 public record RecurringResponseDto(
         List<RecurringFindingDto> patterns,
         List<Integer> auditYearsCovered,
-        Integer controlsWithFindings
+        Integer controlsWithFindings,
+        String generatedAt
 ) {}

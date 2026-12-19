@@ -56,14 +56,17 @@ public class DocumentService {
     public UploadResponseDto uploadDocument(MultipartFile file) {
         String filename = file.getOriginalFilename() != null ? file.getOriginalFilename() : "unknown";
 
-        // 1. Validate and extract text — may throw, let propagate
-        String text = textExtractionService.extractText(file);
+        // 1. Validate and extract text + page count in a single parse — may throw, let propagate
+        TextExtractionService.ExtractionResult extraction = textExtractionService.extractTextAndPageCount(file);
+        String text = extraction.text();
+        int pageCount = extraction.pageCount();
 
         // 2. Save document with UPLOADED status
         Document doc = documentRepository.save(Document.builder()
                 .filename(filename)
                 .uploadedAt(Instant.now())
                 .status(DocumentStatus.UPLOADED)
+                .pageCount(pageCount > 0 ? pageCount : null)
                 .demoData(false)
                 .build());
 
@@ -104,7 +107,15 @@ public class DocumentService {
                             && f.getAuditYear() != null
                             && ef.getAuditYear() < f.getAuditYear();
                     if (incomingIsOlder) {
-                        log.info("Finding {} recognised but document describes {} which is older than recorded {}; skipping status/year/severity/sourceDocument update",
+                        // An older document must not roll back status, year, or sourceDocument.
+                        // Exception: if the existing finding has no severity yet (a remediation
+                        // report arrived before the audit), the older audit document may fill it.
+                        if (f.getSeverity() == null && ef.getSeverity() != null) {
+                            f.setSeverity(FindingSeverity.valueOf(ef.getSeverity()));
+                            log.info("Finding {} older document fills previously null severity: {}",
+                                    ef.getCode(), ef.getSeverity());
+                        }
+                        log.info("Finding {} older document ({}) preserved; recorded year {}; status/year/sourceDocument unchanged",
                                 ef.getCode(), ef.getAuditYear(), f.getAuditYear());
                     } else {
                         // Only overwrite what THIS document actually states. A remediation
@@ -120,19 +131,20 @@ public class DocumentService {
                     f = findingRepository.save(f);
                     log.info("Updated finding {}", ef.getCode());
                 } else {
-                    // severity and status are NOT NULL columns, so a brand-new finding
-                    // needs both. Skipping loudly beats a constraint violation that
-                    // would fail the whole upload.
-                    if (ef.getSeverity() == null || ef.getStatus() == null) {
-                        log.warn("Skipping new finding {} \u2014 document states no severity/status, "
+                    // A new finding needs at least a status; severity is nullable so a
+                    // remediation-first upload can land the finding with null severity.
+                    if (ef.getStatus() == null) {
+                        log.warn("Skipping new finding {} \u2014 document states no status, "
                                 + "and no earlier audit recorded this code", ef.getCode());
                         continue;
                     }
+                    FindingSeverity severity = ef.getSeverity() != null
+                            ? FindingSeverity.valueOf(ef.getSeverity()) : null;
                     f = findingRepository.save(Finding.builder()
                             .code(ef.getCode())
                             .title(ef.getTitle())
                             .description(ef.getDescription())
-                            .severity(FindingSeverity.valueOf(ef.getSeverity()))
+                            .severity(severity)
                             .status(FindingStatus.valueOf(ef.getStatus()))
                             .auditYear(ef.getAuditYear())
                             .controlCode(ef.getControlCode())
