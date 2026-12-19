@@ -65,4 +65,18 @@ class RiskControllerTest {
                 .andExpect(jsonPath("$.atRisk").isArray())
                 .andExpect(jsonPath("$.atRisk").isEmpty());
     }
+
+    @Test
+    void remediationRiskFallsBackToAiControlNameWhenNotInDb() throws Exception {
+        AiAtRiskEntry entry = new AiAtRiskEntry(
+                "FIND-005", "XX-99", "AI-provided name", "OPEN", "MISSING",
+                null, null, "LOW", "Reason.", null);
+        when(aiMemoryClient.getRemediationRisk(anyInt())).thenReturn(
+                Optional.of(new AiRiskRemediationResponse("2026-12-18T08:45:35Z", 12, List.of(entry))));
+        when(controlRepository.findByCode("XX-99")).thenReturn(Optional.empty());
+
+        mvc.perform(get("/api/risk/remediation"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.atRisk[0].controlName").value("AI-provided name"));
+    }
 }
