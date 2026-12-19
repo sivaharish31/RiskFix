@@ -40,7 +40,7 @@ from datetime import datetime, timezone
 from .config import settings
 # Shared tag helpers. Same package, same tag scheme - duplicating them would mean
 # two copies of the scheme to keep in step, which is worse than reaching in.
-from .patterns import _fetch, _tag_value, _tag_values
+from .patterns import _fetch, _tag_value, _tag_values, normalise_status_text
 from .models import (
     EvidenceStatus,
     MemoryItem,
@@ -62,15 +62,7 @@ _UNSUPPORTED = (
 )
 
 
-def _normalise(text: str) -> str:
-    """Upper-case with underscores and runs of whitespace collapsed to one space.
-
-    Memories state the same status both ways: policy memories carry the enum
-    ("evidence is PENDING_VERIFICATION") while evidence memories write prose
-    ("is pending verification"). Matching only the enum spelling silently misses
-    the prose form, which is how an unverified control can read as fine.
-    """
-    return re.sub(r"[_\s]+", " ", text.upper())
+_normalise = normalise_status_text
 
 
 def _status_in(text: str, status: EvidenceStatus) -> bool:

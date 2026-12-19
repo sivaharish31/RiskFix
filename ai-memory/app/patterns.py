@@ -88,6 +88,39 @@ def _tag_values(item: MemoryItem, prefix: str) -> list[str]:
     return [t.split(":", 1)[1] for t in item.tags if t.startswith(prefix)]
 
 
+def normalise_status_text(text: str) -> str:
+    """Upper-case with underscores and runs of whitespace collapsed to one space.
+
+    Memories state the same status both ways: policy memories carry the enum
+    ("PENDING_VERIFICATION") while evidence memories write prose ("pending
+    verification"). Matching only the enum spelling silently misses the prose
+    form, which is how an unverified control can read as fine.
+    """
+    return re.sub(r"[_\s]+", " ", text.upper())
+
+
+# Worst first: when several memories speak about one control, the least
+# trustworthy state wins, so an unverified mention is never outvoted.
+_STATUS_RANK = (
+    EvidenceStatus.MISSING,
+    EvidenceStatus.OUTDATED,
+    EvidenceStatus.PENDING_VERIFICATION,
+    EvidenceStatus.VERIFIED,
+)
+
+
+def evidence_status_in(text: str) -> EvidenceStatus | None:
+    """The worst evidence status a memory's text states, in either spelling.
+
+    Word-bounded, so "UNVERIFIED" is not read as VERIFIED.
+    """
+    haystack = normalise_status_text(text)
+    for status in _STATUS_RANK:
+        if re.search(rf"\b{re.escape(normalise_status_text(status.value))}\b", haystack):
+            return status
+    return None
+
+
 def _fetch(tag: str, limit: int = 300) -> list[MemoryItem]:
     """Fetch memories carrying a tag.
 
@@ -212,19 +245,12 @@ def detect_recurring_findings(min_years: int = 2) -> RecurringResponse:
             control = _tag_value(item, "control:")
             if not control:
                 continue
-            upper = item.text.upper()
-            for status in (
-                EvidenceStatus.MISSING,
-                EvidenceStatus.PENDING_VERIFICATION,
-                EvidenceStatus.OUTDATED,
-                EvidenceStatus.VERIFIED,
-            ):
-                if status.value in upper:
-                    # Worst-case wins: an unverified mention outranks a verified one.
-                    existing = evidence_by_control.get(control)
-                    if existing is None or status is not EvidenceStatus.VERIFIED:
-                        evidence_by_control[control] = status
-                    break
+            status = evidence_status_in(item.text)
+            if status is None:
+                continue
+            existing = evidence_by_control.get(control)
+            if existing is None or _STATUS_RANK.index(status) < _STATUS_RANK.index(existing):
+                evidence_by_control[control] = status
 
     patterns: list[RecurringFinding] = []
     for control, years in years_by_control.items():
