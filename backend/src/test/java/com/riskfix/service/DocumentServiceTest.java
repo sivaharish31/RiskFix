@@ -47,7 +47,8 @@ class DocumentServiceTest {
     @Test
     void invalidAiSeverityDropped() {
         savedDoc();
-        when(textExtractionService.extractText(any())).thenReturn("x".repeat(300));
+        when(textExtractionService.extractTextAndPageCount(any())).thenReturn(
+                new TextExtractionService.ExtractionResult("x".repeat(300), 0));
 
         ExtractedFinding bad = new ExtractedFinding("FIND-999", "Title", "Desc",
                 "SUPER_BAD_SEVERITY", "OPEN", 2024, "AC-01");
@@ -64,7 +65,8 @@ class DocumentServiceTest {
     @Test
     void controlWithNullNameIsDroppedGracefully() {
         savedDoc();
-        when(textExtractionService.extractText(any())).thenReturn("x".repeat(300));
+        when(textExtractionService.extractTextAndPageCount(any())).thenReturn(
+                new TextExtractionService.ExtractionResult("x".repeat(300), 0));
 
         ExtractedControl nullNameControl = new ExtractedControl("AC-01", null, "ACTIVE", null, "VERIFIED");
         AiExtractResponse aiResp = new AiExtractResponse(List.of(), List.of(nullNameControl), List.of());
@@ -80,7 +82,8 @@ class DocumentServiceTest {
     @Test
     void firstUploadInsertsFinding() {
         savedDoc();
-        when(textExtractionService.extractText(any())).thenReturn("x".repeat(300));
+        when(textExtractionService.extractTextAndPageCount(any())).thenReturn(
+                new TextExtractionService.ExtractionResult("x".repeat(300), 0));
         when(findingRepository.findByCode("FIND-001")).thenReturn(Optional.empty());
 
         ExtractedFinding ef = new ExtractedFinding("FIND-001",
@@ -100,7 +103,8 @@ class DocumentServiceTest {
     @Test
     void secondUploadUpdatesFindingSeverityAndStatus() {
         savedDoc();
-        when(textExtractionService.extractText(any())).thenReturn("x".repeat(300));
+        when(textExtractionService.extractTextAndPageCount(any())).thenReturn(
+                new TextExtractionService.ExtractionResult("x".repeat(300), 0));
 
         Finding existing = Finding.builder().id(10L).code("FIND-001")
                 .severity(FindingSeverity.LOW).status(FindingStatus.OPEN)
@@ -126,7 +130,8 @@ class DocumentServiceTest {
     @Test
     void evidencePersistsWithEvidenceStatusField() {
         savedDoc();
-        when(textExtractionService.extractText(any())).thenReturn("x".repeat(300));
+        when(textExtractionService.extractTextAndPageCount(any())).thenReturn(
+                new TextExtractionService.ExtractionResult("x".repeat(300), 0));
 
         ExtractedEvidence ee = new ExtractedEvidence("AC-01", "FIND-001",
                 "Access logs reviewed", "VERIFIED", "2026-12-01T00:00:00Z");
@@ -148,7 +153,8 @@ class DocumentServiceTest {
     @Test
     void evidenceWithNullEvidenceStatusIsDropped() {
         savedDoc();
-        when(textExtractionService.extractText(any())).thenReturn("x".repeat(300));
+        when(textExtractionService.extractTextAndPageCount(any())).thenReturn(
+                new TextExtractionService.ExtractionResult("x".repeat(300), 0));
 
         ExtractedEvidence ee = new ExtractedEvidence("AC-01", "FIND-001", "Desc", null, null);
         when(aiMemoryClient.extract(any())).thenReturn(
@@ -168,7 +174,8 @@ class DocumentServiceTest {
     @Test
     void remediationWithNullSeverityUpdatesStatusAndKeepsSeverity() {
         savedDoc();
-        when(textExtractionService.extractText(any())).thenReturn("x".repeat(300));
+        when(textExtractionService.extractTextAndPageCount(any())).thenReturn(
+                new TextExtractionService.ExtractionResult("x".repeat(300), 0));
 
         Finding existing = Finding.builder()
                 .id(10L).code("FIND-001").title("Inconsistent privileged access reviews")
@@ -201,7 +208,8 @@ class DocumentServiceTest {
     @Test
     void findingWithNullSeverityIsInsertedNotDropped() {
         savedDoc();
-        when(textExtractionService.extractText(any())).thenReturn("x".repeat(300));
+        when(textExtractionService.extractTextAndPageCount(any())).thenReturn(
+                new TextExtractionService.ExtractionResult("x".repeat(300), 0));
         when(findingRepository.findByCode("FIND-NEW")).thenReturn(Optional.empty());
         ExtractedFinding ef = new ExtractedFinding(
                 "FIND-NEW", "New finding", "Desc", null, "OPEN", 2026, "AC-01");
@@ -224,7 +232,8 @@ class DocumentServiceTest {
     @Test
     void newFindingWithNullStatusIsSkipped() {
         savedDoc();
-        when(textExtractionService.extractText(any())).thenReturn("x".repeat(300));
+        when(textExtractionService.extractTextAndPageCount(any())).thenReturn(
+                new TextExtractionService.ExtractionResult("x".repeat(300), 0));
         when(findingRepository.findByCode("FIND-404")).thenReturn(Optional.empty());
 
         ExtractedFinding orphan = new ExtractedFinding("FIND-404", "Never audited", "Desc",
@@ -242,7 +251,8 @@ class DocumentServiceTest {
     @Test
     void findingWithNullSeverityThenUpdatedBySeverityDocument() {
         savedDoc();
-        when(textExtractionService.extractText(any())).thenReturn("x".repeat(300));
+        when(textExtractionService.extractTextAndPageCount(any())).thenReturn(
+                new TextExtractionService.ExtractionResult("x".repeat(300), 0));
 
         Finding existing = Finding.builder().id(10L).code("FIND-001").title("T")
                 .severity(null).status(FindingStatus.OPEN)
@@ -262,6 +272,29 @@ class DocumentServiceTest {
         assertThat(existing.getStatus()).isEqualTo(FindingStatus.REMEDIATED);
     }
 
+    @Test
+    void existingSeverityPreservedWhenIncomingIsNull() {
+        savedDoc();
+        when(textExtractionService.extractTextAndPageCount(any())).thenReturn(
+                new TextExtractionService.ExtractionResult("x".repeat(300), 0));
+
+        Finding existing = Finding.builder().id(5L).code("FIND-005").title("T")
+                .severity(FindingSeverity.HIGH).status(FindingStatus.OPEN)
+                .auditYear(2024).demoData(false).build();
+        when(findingRepository.findByCode("FIND-005")).thenReturn(Optional.of(existing));
+        when(findingRepository.save(any())).thenReturn(existing);
+
+        ExtractedFinding ef = new ExtractedFinding(
+                "FIND-005", "T", "Desc", null, "OPEN", 2024, "AC-01");
+        when(aiMemoryClient.extract(any())).thenReturn(
+                Optional.of(new AiExtractResponse(List.of(ef), List.of(), List.of())));
+        when(aiMemoryClient.retain(any())).thenReturn(Optional.of(new AiRetainResponse(1, List.of())));
+
+        documentService.uploadDocument(pdf());
+
+        assertThat(existing.getSeverity()).isEqualTo(FindingSeverity.HIGH);
+    }
+
     // ── Year-guard tests (Issue #28) ──────────────────────────────────────────
 
     private Finding existingFinding(int auditYear, String status, String severity) {
@@ -273,7 +306,8 @@ class DocumentServiceTest {
 
     private void stubUploadWithFinding(Finding existing, ExtractedFinding incoming) {
         savedDoc();
-        when(textExtractionService.extractText(any())).thenReturn("x".repeat(300));
+        when(textExtractionService.extractTextAndPageCount(any())).thenReturn(
+                new TextExtractionService.ExtractionResult("x".repeat(300), 0));
         when(findingRepository.findByCode("FIND-001")).thenReturn(Optional.of(existing));
         when(findingRepository.save(any())).thenReturn(existing);
         when(aiMemoryClient.extract(any())).thenReturn(

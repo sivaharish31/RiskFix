@@ -56,9 +56,10 @@ public class DocumentService {
     public UploadResponseDto uploadDocument(MultipartFile file) {
         String filename = file.getOriginalFilename() != null ? file.getOriginalFilename() : "unknown";
 
-        // 1. Validate and extract text — may throw, let propagate
-        String text = textExtractionService.extractText(file);
-        int pageCount = textExtractionService.extractPageCount(file);
+        // 1. Validate and extract text + page count in a single parse — may throw, let propagate
+        TextExtractionService.ExtractionResult extraction = textExtractionService.extractTextAndPageCount(file);
+        String text = extraction.text();
+        int pageCount = extraction.pageCount();
 
         // 2. Save document with UPLOADED status
         Document doc = documentRepository.save(Document.builder()
