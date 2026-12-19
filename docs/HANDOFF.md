@@ -108,7 +108,8 @@ No MySQL, no Docker and no WSL exists on the machine the stack was integrated on
 backend could not start at all and the full stack had **never once run end to end**.
 
 - H2 moved from `test` to `runtime` scope.
-- New `application-h2.properties`: in-memory database, `MODE=MySQL` so SQL behaviour
+- New `application-h2.properties`: H2 database (file-backed since section 5; it started
+  in-memory), `MODE=MySQL` so SQL behaviour
   matches the real datasource, H2 console enabled, and `AI_SERVICE_URL` / `PORT` readable
   from the environment so the same profile works on a deploy host.
 

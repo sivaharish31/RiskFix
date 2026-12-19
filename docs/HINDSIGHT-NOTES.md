@@ -212,8 +212,14 @@ where the document states one. After this fix the bank held memories stamped 202
 
 ### 4. `document_id` upsert works
 
-Re-ingesting the same two documents rewrote 16 memories rather than adding 16 more.
-Re-upload is therefore safe during a demo.
+Re-ingesting the same two documents **with the same `document_id`** rewrote 16 memories
+rather than adding 16 more.
+
+**Caveat, measured later:** through the backend, `document_id` is built from the backend's
+own document id, which increments on every upload, so uploading the same file twice stores
+its memories twice (133 to 148 memories across one afternoon of re-seeds). Recall
+deduplicates, so answers stay correct, but a re-seed adds to the bank rather than resetting
+it. Tracked as B3 in issue #29.
 
 ### Gemini extraction notes
 

@@ -341,6 +341,20 @@ Frontend work only: make each chip open the memory's full text, date, type and s
 ### Degradation rules (unchanged, and they still apply)
 
 Every Phase 2 endpoint follows the existing rule: if the AI service is unreachable the
-backend returns an empty but well-formed object, never a 500. An empty
-`atRisk: []` or `content: null` means "we could not tell", and the UI must say so rather
-than showing a reassuring blank.
+backend returns a well-formed object, never a 500. An empty result must never read as
+reassurance, so **"could not reach the AI service" and "genuinely nothing" are told apart**:
+
+| Endpoint | Unreachable | Genuinely empty |
+|---|---|---|
+| `GET /api/risk/remediation` | `200`, `atRisk: []`, `generatedAt: null` | `200`, `atRisk: []`, real `generatedAt` |
+| `GET /api/readiness` | `200`, `controls: []`, `generatedAt: null` | `200`, real `generatedAt` |
+| `GET /api/memory/model` | `200`, `id: null` | n/a, a model always has an `id` once built |
+| `POST /api/chat/compare` | **`503 AI_SERVICE_UNAVAILABLE`**, `retryable: true` | n/a |
+
+The UI treats a `null` marker as "could not tell" and says so. Compare is the exception
+because a half answer (one column of two) would mislead; the UI shows an error state.
+
+The AI service itself returns `503 MEMORY_UNAVAILABLE` when Hindsight cannot be read,
+instead of an empty list. The backend must treat that exactly like an unreachable AI
+service. **Required of #12**; until it lands the proxies for these endpoints do not
+exist yet.
