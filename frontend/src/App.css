@@ -2029,3 +2029,53 @@ tr:hover td { background: rgba(255,255,255,.02); }
     width: 100%;
   }
 }
+
+/* ══════════════════════════════════════════════
+   PAGE PANELS, LABELLED BUTTONS, MARKDOWN
+   (remediation risk, audit readiness, risk memory)
+   ══════════════════════════════════════════════ */
+.panel.padded { padding: 22px; margin-bottom: 16px; }
+.panel.padded .toolbar { margin: 0; }
+.panel.padded .eyebrow { display: block; margin-bottom: 6px; }
+
+/* An icon button that carries a text label must size to its content. */
+.panel .icon-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  width: auto;
+  height: auto;
+  min-height: 34px;
+  padding: 6px 14px;
+  border: 1px solid var(--border-mid);
+  white-space: nowrap;
+}
+.panel .icon-btn:disabled { opacity: .55; cursor: default; }
+
+/* Three or four stat cards fill the row instead of leaving a gap. */
+.compact-stats { grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); }
+
+.mental-model-content { margin-top: 16px; line-height: 1.65; color: var(--text); overflow-wrap: anywhere; }
+.mental-model-content h1, .mental-model-content h2, .mental-model-content h3, .mental-model-content h4 {
+  margin: 22px 0 8px; font-family: 'Manrope', sans-serif; line-height: 1.3;
+}
+.mental-model-content h1 { font-size: 20px; }
+.mental-model-content h2 { font-size: 17px; }
+.mental-model-content h3, .mental-model-content h4 { font-size: 15px; }
+.mental-model-content > :first-child { margin-top: 0; }
+.mental-model-content p { margin: 0 0 10px; }
+.mental-model-content ul, .mental-model-content ol { margin: 0 0 12px; padding-left: 22px; }
+.mental-model-content li { margin-bottom: 5px; }
+.mental-model-content strong { color: #fff; }
+.mental-model-content table {
+  width: 100%; margin: 14px 0; border-collapse: collapse; font-size: 13px; display: block; overflow-x: auto;
+}
+.mental-model-content th, .mental-model-content td {
+  padding: 8px 12px; border: 1px solid var(--border); text-align: left; vertical-align: top;
+}
+.mental-model-content th { background: rgba(255,255,255,.04); color: var(--text); font-weight: 600; white-space: nowrap; }
+
+.memory-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* Provenance on the readiness page reads as an aligned list, not ragged wrapped chips. */
+.panel.padded .memory-chips { flex-direction: column; align-items: stretch; }
