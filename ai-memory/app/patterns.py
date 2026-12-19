@@ -115,27 +115,41 @@ def _status_in(text: str, status: EvidenceStatus) -> bool:
 def evidence_by_control(
     policy: list[MemoryItem], evidence: list[MemoryItem]
 ) -> dict[str, EvidenceStatus]:
-    """Current evidence state per control. Worst case wins.
+    """Current evidence state per control: the latest audit year wins, worst case within it.
 
-    A control with one memory saying VERIFIED and another saying MISSING is not
-    verified: something is unaccounted for. Resolving that to VERIFIED would hide
-    exactly the gap this endpoint exists to surface.
+    Two rules, applied in this order:
+
+      1. Within one audit year, worst case wins. A control with one memory saying
+         VERIFIED and another saying MISSING in the same cycle is not verified:
+         something is unaccounted for, and resolving it to VERIFIED would hide exactly
+         the gap this exists to surface.
+      2. A later year supersedes an earlier one. A retest in 2027 that VERIFIED a control
+         that was MISSING in 2026 is the agent changing its mind on new evidence, and
+         the dashboards must show that, not stay on the old verdict forever. Before this
+         rule, a single old MISSING could never be cleared by anything.
+
+    The year comes from each memory's own date (the audit period or the observation
+    date, which ingestion stamps on every memory). Memories that are all stamped the
+    same year, as in banks built before dates were set, behave exactly as the old rule.
     """
-    worst: dict[str, EvidenceStatus] = {}
+    best: dict[str, tuple[int, EvidenceStatus]] = {}
     for item in (*policy, *evidence):
         control = _tag_value(item, "control:")
         if not control:
             continue
-        for status in (*_UNSUPPORTED, EvidenceStatus.VERIFIED):
-            if not _status_in(item.text, status):
-                continue
-            current = worst.get(control)
-            if current is None or (
-                current is EvidenceStatus.VERIFIED and status is not EvidenceStatus.VERIFIED
-            ):
-                worst[control] = status
-            break
-    return worst
+        status = next(
+            (st for st in (*_UNSUPPORTED, EvidenceStatus.VERIFIED) if _status_in(item.text, st)),
+            None,
+        )
+        if status is None:
+            continue
+        year = item.createdAt.year
+        current = best.get(control)
+        if current is None or year > current[0]:
+            best[control] = (year, status)
+        elif year == current[0] and current[1] is EvidenceStatus.VERIFIED and status is not EvidenceStatus.VERIFIED:
+            best[control] = (year, status)
+    return {control: status for control, (_year, status) in best.items()}
 
 
 def _fetch(tag: str, limit: int = 300) -> list[MemoryItem]:
