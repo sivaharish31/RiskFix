@@ -21,7 +21,13 @@ from .config import settings
 from .extraction import extract_from_text
 from .gemini import GeminiError, gemini_reachable
 from .ingestion import retain_document
-from .memory import close_client, hindsight_reachable, list_recent, search_memories
+from .memory import (
+    MemoryUnavailableError,
+    close_client,
+    hindsight_reachable,
+    list_recent,
+    search_memories,
+)
 from .mental_model import (
     get_model,
     load_snapshots,
@@ -104,6 +110,20 @@ async def gemini_error_handler(_: Request, exc: GeminiError) -> JSONResponse:
             error="EXTRACTION_FAILED",
             message=str(exc),
             retryable=exc.retryable,
+        ).model_dump(),
+    )
+
+
+@app.exception_handler(MemoryUnavailableError)
+async def memory_unavailable_handler(_: Request, exc: MemoryUnavailableError) -> JSONResponse:
+    log.error("MemoryUnavailableError: %s", exc)
+    return JSONResponse(
+        status_code=503,
+        content=ErrorResponse(
+            error="MEMORY_UNAVAILABLE",
+            message="The memory store could not be reached, so this cannot be assessed. "
+            "This is not the same as nothing being at risk.",
+            retryable=True,
         ).model_dump(),
     )
 
