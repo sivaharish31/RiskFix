@@ -38,7 +38,8 @@ public class ChatController {
 
         AiAnswerRequest aiReq = new AiAnswerRequest(
                 request.question(),
-                new AiAnswerRecords(findings, controls)
+                new AiAnswerRecords(findings, controls),
+                null
         );
 
         Optional<AiAnswerResponse> resp = aiMemoryClient.answer(aiReq);

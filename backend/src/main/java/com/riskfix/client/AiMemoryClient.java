@@ -4,6 +4,7 @@ import com.riskfix.dto.MemoryItemDto;
 import com.riskfix.dto.ai.*;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
@@ -19,9 +20,12 @@ public class AiMemoryClient {
     private static final Logger log = LoggerFactory.getLogger(AiMemoryClient.class);
 
     private final RestClient aiRestClient;
+    private final RestClient readinessRestClient;
 
-    public AiMemoryClient(RestClient aiRestClient) {
+    public AiMemoryClient(RestClient aiRestClient,
+                          @Qualifier("readinessRestClient") RestClient readinessRestClient) {
         this.aiRestClient = aiRestClient;
+        this.readinessRestClient = readinessRestClient;
     }
 
     public Optional<AiHealthResponse> getHealth() {
@@ -117,6 +121,72 @@ public class AiMemoryClient {
             return Optional.ofNullable(response);
         } catch (Exception e) {
             log.warn("AI service /patterns/recurring call failed: {}", e.getMessage());
+            return Optional.empty();
+        }
+    }
+
+    public Optional<AiRiskRemediationResponse> getRemediationRisk(int staleAfterMonths) {
+        try {
+            AiRiskRemediationResponse response = aiRestClient.get()
+                    .uri("/risk/remediation?stale_after_months={staleAfterMonths}", staleAfterMonths)
+                    .retrieve()
+                    .body(AiRiskRemediationResponse.class);
+            return Optional.ofNullable(response);
+        } catch (Exception e) {
+            log.warn("AI service /risk/remediation call failed: {}", e.getMessage());
+            return Optional.empty();
+        }
+    }
+
+    public Optional<AiReadinessResponse> getReadiness(int targetYear) {
+        try {
+            AiReadinessResponse response = readinessRestClient.get()
+                    .uri("/readiness?target_year={targetYear}", targetYear)
+                    .retrieve()
+                    .body(AiReadinessResponse.class);
+            return Optional.ofNullable(response);
+        } catch (Exception e) {
+            log.warn("AI service /readiness call failed: {}", e.getMessage());
+            return Optional.empty();
+        }
+    }
+
+    public Optional<AiMemoryModelResponse> getMentalModel() {
+        try {
+            AiMemoryModelResponse response = aiRestClient.get()
+                    .uri("/memory/model")
+                    .retrieve()
+                    .body(AiMemoryModelResponse.class);
+            return Optional.ofNullable(response);
+        } catch (Exception e) {
+            log.warn("AI service /memory/model call failed: {}", e.getMessage());
+            return Optional.empty();
+        }
+    }
+
+    public Optional<AiMemoryModelResponse> refreshMentalModel() {
+        try {
+            AiMemoryModelResponse response = aiRestClient.post()
+                    .uri("/memory/model/refresh")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .retrieve()
+                    .body(AiMemoryModelResponse.class);
+            return Optional.ofNullable(response);
+        } catch (Exception e) {
+            log.warn("AI service /memory/model/refresh call failed: {}", e.getMessage());
+            return Optional.empty();
+        }
+    }
+
+    public Optional<List<AiMemoryModelTimelineEntry>> getMentalModelTimeline() {
+        try {
+            List<AiMemoryModelTimelineEntry> response = aiRestClient.get()
+                    .uri("/memory/model/timeline")
+                    .retrieve()
+                    .body(new ParameterizedTypeReference<List<AiMemoryModelTimelineEntry>>() {});
+            return Optional.ofNullable(response);
+        } catch (Exception e) {
+            log.warn("AI service /memory/model/timeline call failed: {}", e.getMessage());
             return Optional.empty();
         }
     }
