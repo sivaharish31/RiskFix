@@ -46,6 +46,7 @@ from .models import (
     RiskLevel,
 )
 from .patterns import detect_recurring_findings
+from .risk import assess_remediation_risk
 
 log = logging.getLogger(__name__)
 
@@ -120,33 +121,125 @@ def _provenance(based_on: Any, control_codes: set[str]) -> list[MemoryItem]:
     return (relevant + rest)[:MAX_BASED_ON]
 
 
-def _recurrence_flags() -> dict[str, bool]:
-    """Which controls should be expected to fail again, derived not asked.
+def _recurrence() -> tuple[dict[str, bool], list[Any]] | None:
+    """(flags, patterns) for recurring controls, or None if detection failed.
 
-    True when a control has genuinely recurred AND its evidence does not currently
-    support the remediation. A control that recurred but is now independently
-    verified has been dealt with, so predicting another failure would be alarmism.
+    The flag is True when a control has genuinely recurred AND its evidence does not
+    currently support the remediation. A control that recurred but is now
+    independently verified has been dealt with, so predicting another failure would
+    be alarmism.
     """
-    flags: dict[str, bool] = {}
     try:
         recurring = detect_recurring_findings(min_years=2)
     except Exception:  # noqa: BLE001
         log.exception("Recurrence detection failed; predictedRecurrence stays false")
-        return flags
-    for pattern in recurring.patterns:
-        unsupported = pattern.latestEvidenceStatus is not EvidenceStatus.VERIFIED
-        flags[pattern.controlCode] = unsupported
-    return flags
+        return None
+    flags = {
+        p.controlCode: p.latestEvidenceStatus is not EvidenceStatus.VERIFIED
+        for p in recurring.patterns
+    }
+    return flags, list(recurring.patterns)
 
 
-def _fallback(target_year: int, text: str, based_on: Any, reason: str) -> ReadinessResponse:
+_LEVEL_ORDER = {RiskLevel.HIGH: 0, RiskLevel.MEDIUM: 1, RiskLevel.LOW: 2}
+
+_GAP_TEXT = {
+    EvidenceStatus.MISSING: "No evidence on file for this control.",
+    EvidenceStatus.PENDING_VERIFICATION: "Evidence exists but has not been independently verified.",
+    EvidenceStatus.OUTDATED: "Evidence is out of date and no longer shows the control working.",
+    EvidenceStatus.VERIFIED: "None: the evidence is independently verified.",
+}
+
+
+def _gap_for(entry: Any) -> str:
+    """The evidence gap for an at-risk finding, stated consistently with its reason.
+
+    A VERIFIED status alone reads as "no gap", which contradicts a reason that says
+    the verification is older than the freshness window.
+    """
+    if entry.evidenceStatus is EvidenceStatus.VERIFIED and entry.monthsSinceVerified:
+        return (
+            f"Last independently verified {entry.monthsSinceVerified} months ago; "
+            "needs re-verification."
+        )
+    return _GAP_TEXT.get(entry.evidenceStatus, "Remediation has never been independently verified.")
+
+
+def _fill_coverage_gaps(
+    present: set[str],
+    flags: dict[str, bool],
+    patterns: list[Any],
+) -> list[ReadinessControl] | None:
+    """Controls that have findings but that reflect left out, built from facts.
+
+    WHY: reflect decides which controls to list, and it is not stable. One call
+    named BR-04, DR-02 and AC-01; the next named only BR-04 and DR-02, and the
+    "AC-01 recurred but is verified, so no recurrence is predicted" contrast
+    vanished. Coverage is a matter of fact, not judgement, so anything the risk and
+    recurrence modules know about is added here. riskLevel, rationale and
+    evidenceGap come from those modules' own deterministic output, never from the
+    model, so nothing is invented. Returns None if the facts could not be read, so
+    the caller can avoid caching a briefing that may be incomplete.
+    """
+    try:
+        at_risk = assess_remediation_risk().atRisk
+    except Exception:  # noqa: BLE001
+        log.exception("Risk assessment failed; readiness coverage may be incomplete")
+        return None
+
+    by_control: dict[str, list[Any]] = {}
+    for entry in at_risk:
+        by_control.setdefault(entry.controlCode, []).append(entry)
+
+    filled: list[ReadinessControl] = []
+    for code, entries in by_control.items():
+        if code in present:
+            continue
+        worst = min(entries, key=lambda e: _LEVEL_ORDER[e.riskLevel])
+        filled.append(
+            ReadinessControl(
+                controlCode=code,
+                riskLevel=worst.riskLevel,
+                rationale=worst.reason,
+                evidenceGap=_gap_for(worst),
+                predictedRecurrence=flags.get(code, False),
+            )
+        )
+
+    # Recurred but not at risk: the verified case. Still worth a line, because it
+    # is the contrast that shows the agent separating "fixed" from "claimed fixed".
+    covered = present | set(by_control)
+    for pattern in patterns:
+        if pattern.controlCode in covered:
+            continue
+        filled.append(
+            ReadinessControl(
+                controlCode=pattern.controlCode,
+                riskLevel=RiskLevel.LOW,
+                rationale=pattern.summary,
+                evidenceGap=_GAP_TEXT.get(
+                    pattern.latestEvidenceStatus, "Evidence status is not recorded."
+                ),
+                predictedRecurrence=flags.get(pattern.controlCode, False),
+            )
+        )
+    return filled
+
+
+def _fallback(
+    target_year: int,
+    text: str,
+    based_on: Any,
+    reason: str,
+    controls: list[ReadinessControl] | None = None,
+) -> ReadinessResponse:
     """A briefing with no structured controls, rather than no briefing at all."""
     log.warning("Readiness fell back to prose for %d: %s", target_year, reason)
     return ReadinessResponse(
         targetYear=target_year,
         summary=_strip_markdown(text) if text else "",
-        controls=[],
-        basedOn=_provenance(based_on, set()),
+        controls=controls or [],
+        basedOn=_provenance(based_on, {c.controlCode for c in controls or []}),
         generatedAt=datetime.now(tz=timezone.utc),
     )
 
@@ -198,12 +291,20 @@ def build_readiness(target_year: int) -> ReadinessResponse:
     schema_error = data.get("structured_output_error")
     text = data.get("text") or ""
 
+    rec = _recurrence()
+    recurrence, patterns = rec if rec is not None else ({}, [])
+
     if schema_error or not isinstance(structured, dict):
+        # No structured controls from the model, so every control comes from facts.
+        gap = _fill_coverage_gaps(set(), recurrence, patterns)
+        gap_sorted = sorted(
+            gap or [],
+            key=lambda c: (_LEVEL_ORDER[c.riskLevel], not c.predictedRecurrence, c.controlCode),
+        )
         return _fallback(
-            target_year, text, based_on, schema_error or "no structured output"
+            target_year, text, based_on, schema_error or "no structured output", gap_sorted
         )
 
-    recurrence = _recurrence_flags()
     controls: list[ReadinessControl] = []
     for entry in structured.get("controls") or []:
         code = str(entry.get("controlCode") or "").strip()
@@ -225,8 +326,19 @@ def build_readiness(target_year: int) -> ReadinessResponse:
             )
         )
 
-    order = {RiskLevel.HIGH: 0, RiskLevel.MEDIUM: 1, RiskLevel.LOW: 2}
-    controls.sort(key=lambda c: (order[c.riskLevel], not c.predictedRecurrence, c.controlCode))
+    gap = _fill_coverage_gaps({c.controlCode for c in controls}, recurrence, patterns)
+    complete = gap is not None and rec is not None
+    if gap:
+        log.info(
+            "Readiness %d: reflect omitted %s; added from the risk and recurrence modules",
+            target_year,
+            ", ".join(c.controlCode for c in gap),
+        )
+        controls.extend(gap)
+
+    controls.sort(
+        key=lambda c: (_LEVEL_ORDER[c.riskLevel], not c.predictedRecurrence, c.controlCode)
+    )
 
     summary = str(structured.get("summary") or "").strip() or _strip_markdown(text)
     briefing = ReadinessResponse(
@@ -237,7 +349,10 @@ def build_readiness(target_year: int) -> ReadinessResponse:
         generatedAt=datetime.now(tz=timezone.utc),
     )
 
-    _cache[target_year] = (briefing, time.monotonic())
+    # An incomplete briefing (the fact modules failed) must not be served for the
+    # next ten minutes as if it were whole.
+    if complete:
+        _cache[target_year] = (briefing, time.monotonic())
     log.info(
         "Readiness %d built in %.1fs | %d controls (%s) | %d supporting memories",
         target_year,
