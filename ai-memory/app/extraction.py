@@ -99,7 +99,15 @@ def extract_from_text(request: ExtractRequest) -> ExtractResponse:
 
     for raw in _coerce_list(payload, "findings"):
         try:
-            findings.append(ExtractedFinding.model_validate(raw))
+            finding = ExtractedFinding.model_validate(raw)
+            if finding.title is None:
+                log.info(
+                    "Finding %s has no explicit title; effective title: %r "
+                    "(common for remediation/evidence documents)",
+                    finding.code,
+                    finding.effective_title(),
+                )
+            findings.append(finding)
         except ValidationError as exc:
             log.warning("Dropped malformed finding %r: %s", raw, exc)
 

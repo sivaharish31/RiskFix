@@ -63,7 +63,7 @@ def _document_period(request: RetainRequest) -> datetime | None:
 def _finding_sentence(finding: ExtractedFinding) -> str:
     year = f"the {finding.auditYear} " if finding.auditYear else "an "
     parts = [
-        f"In {year}{ORG} audit, {finding.code} found: {finding.title}."
+        f"In {year}{ORG} audit, {finding.code} found: {finding.effective_title()}."
     ]
     if finding.description:
         parts.append(finding.description)

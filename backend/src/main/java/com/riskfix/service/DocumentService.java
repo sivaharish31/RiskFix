@@ -140,9 +140,12 @@ public class DocumentService {
                     }
                     FindingSeverity severity = ef.getSeverity() != null
                             ? FindingSeverity.valueOf(ef.getSeverity()) : null;
+                    // title is NOT NULL in the DB; fall back to description or code
+                    // when the AI returns null (common for remediation/evidence docs)
+                    String effectiveTitle = effectiveTitle(ef);
                     f = findingRepository.save(Finding.builder()
                             .code(ef.getCode())
-                            .title(ef.getTitle())
+                            .title(effectiveTitle)
                             .description(ef.getDescription())
                             .severity(severity)
                             .status(FindingStatus.valueOf(ef.getStatus()))
@@ -223,6 +226,15 @@ public class DocumentService {
         documentRepository.save(doc);
 
         return new UploadResponseDto(doc.getId(), filename, "PROCESSED", processedFindings.size());
+    }
+
+    private static String effectiveTitle(ExtractedFinding ef) {
+        if (ef.getTitle() != null && !ef.getTitle().isBlank()) return ef.getTitle();
+        if (ef.getDescription() != null && !ef.getDescription().isBlank()) {
+            String desc = ef.getDescription().strip();
+            return desc.length() > 120 ? desc.substring(0, 120) + "…" : desc;
+        }
+        return ef.getCode();
     }
 
     private boolean isValidExtractedFinding(ExtractedFinding ef) {
