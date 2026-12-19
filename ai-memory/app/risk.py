@@ -40,7 +40,15 @@ from datetime import datetime, timezone
 from .config import settings
 # Shared tag helpers. Same package, same tag scheme - duplicating them would mean
 # two copies of the scheme to keep in step, which is worse than reaching in.
-from .patterns import _fetch, _tag_value, _tag_values, normalise_status_text
+from .patterns import (
+    _UNSUPPORTED,
+    _fetch,
+    _status_in,
+    _tag_value,
+    _tag_values,
+    evidence_by_control,
+    normalise_status_text,
+)
 from .models import (
     EvidenceStatus,
     MemoryItem,
@@ -53,20 +61,7 @@ log = logging.getLogger(__name__)
 
 DEFAULT_STALE_AFTER_MONTHS = 12
 
-# Evidence states that do not support a remediation claim, worst first. OUTDATED
-# and PENDING_VERIFICATION both mean "nobody has confirmed this is true now".
-_UNSUPPORTED = (
-    EvidenceStatus.MISSING,
-    EvidenceStatus.PENDING_VERIFICATION,
-    EvidenceStatus.OUTDATED,
-)
-
-
 _normalise = normalise_status_text
-
-
-def _status_in(text: str, status: EvidenceStatus) -> bool:
-    return _normalise(status.value) in _normalise(text)
 
 
 def _months_between(earlier: datetime, later: datetime) -> int:
@@ -75,32 +70,6 @@ def _months_between(earlier: datetime, later: datetime) -> int:
     if later.day < earlier.day:
         months -= 1
     return max(months, 0)
-
-
-def _evidence_by_control(
-    policy: list[MemoryItem], evidence: list[MemoryItem]
-) -> dict[str, EvidenceStatus]:
-    """Current evidence state per control. Worst case wins.
-
-    A control with one memory saying VERIFIED and another saying MISSING is not
-    verified: something is unaccounted for. Resolving that to VERIFIED would hide
-    exactly the gap this endpoint exists to surface.
-    """
-    worst: dict[str, EvidenceStatus] = {}
-    for item in (*policy, *evidence):
-        control = _tag_value(item, "control:")
-        if not control:
-            continue
-        for status in (*_UNSUPPORTED, EvidenceStatus.VERIFIED):
-            if not _status_in(item.text, status):
-                continue
-            current = worst.get(control)
-            if current is None or (
-                current is EvidenceStatus.VERIFIED and status is not EvidenceStatus.VERIFIED
-            ):
-                worst[control] = status
-            break
-    return worst
 
 
 def _last_verified(evidence_for_finding: list[MemoryItem]) -> datetime | None:
@@ -213,7 +182,7 @@ def assess_remediation_risk(
         for code in _tag_values(item, "finding:"):
             evidence_of[code].append(item)
 
-    evidence_status = _evidence_by_control(policy_memories, evidence_memories)
+    evidence_status = evidence_by_control(policy_memories, evidence_memories)
 
     # Latest audit year per control, to resolve recurrence.
     latest_year_by_control: dict[str, int] = {}
