@@ -4,7 +4,8 @@ Design notes that matter for the score:
   * `content` must be a self-contained sentence. A memory that only makes sense
     beside its original row is useless at recall time.
   * `document_id` makes retain an upsert, so re-uploading a document updates its
-    memories instead of duplicating them.
+    memories instead of duplicating them. It is keyed on the filename, not the
+    backend's per-upload id: see document_ref.
   * Findings and remediation are `experience`; policy statements are `world`;
     evidence checks are `observation`.
 """
@@ -79,6 +80,24 @@ def _evidence_sentence(evidence: ExtractedEvidence) -> str:
     return " ".join(parts)
 
 
+def document_ref(filename: str) -> str:
+    """The stable key every memory from one document hangs off.
+
+    WHY the filename and not the backend's document id: the backend numbers every
+    upload afresh, so the same file uploaded twice arrived as doc:33 and doc:38, and
+    Hindsight (which upserts on document_id, measured: the same id replaces a
+    memory, even with changed content, while a different id stores a duplicate)
+    kept both. The bank grew 133 to 151 memories across one afternoon of re-seeds.
+    Keying on the filename makes a re-upload replace its own memories, so a demo
+    reset resets instead of piling up.
+
+    Case and surrounding whitespace are ignored. Two different files with the same
+    name would collide, which for audit reports means a revised version of the same
+    report, and replacing it is the right outcome.
+    """
+    return "doc:" + " ".join(filename.strip().lower().split())
+
+
 def retain_document(request: RetainRequest) -> RetainResponse:
     """Write every extracted item from one document into Hindsight."""
     if settings.stub_memory:
@@ -89,7 +108,7 @@ def retain_document(request: RetainRequest) -> RetainResponse:
         )
 
     memory_ids: list[str] = []
-    doc_ref = f"doc:{request.documentId}"
+    doc_ref = document_ref(request.filename)
 
     for finding in request.findings:
         memory_id = retain_memory(
@@ -105,6 +124,7 @@ def retain_document(request: RetainRequest) -> RetainResponse:
                 "status": finding.status.value if finding.status else "",
                 "auditYear": str(finding.auditYear or ""),
                 "sourceFilename": request.filename,
+                "backendDocumentId": str(request.documentId),
                 "findingCode": finding.code,
             },
             document_id=f"{doc_ref}:finding:{finding.code}",
@@ -121,6 +141,7 @@ def retain_document(request: RetainRequest) -> RetainResponse:
             metadata={
                 "evidenceStatus": control.evidenceStatus.value if control.evidenceStatus else "",
                 "sourceFilename": request.filename,
+                "backendDocumentId": str(request.documentId),
                 "controlCode": control.code,
             },
             document_id=f"{doc_ref}:control:{control.code}",
@@ -130,7 +151,14 @@ def retain_document(request: RetainRequest) -> RetainResponse:
         if memory_id:
             memory_ids.append(memory_id)
 
-    for index, evidence in enumerate(request.evidence):
+    seen_evidence: dict[str, int] = {}
+    for evidence in request.evidence:
+        evidence_key = f"{evidence.controlCode or '-'}:{evidence.findingCode or '-'}"
+        # Two observations about the same control and finding in one document get
+        # a counter; a lone one keeps the bare key, so it stays stable between runs.
+        seen_evidence[evidence_key] = seen_evidence.get(evidence_key, 0) + 1
+        if seen_evidence[evidence_key] > 1:
+            evidence_key += f":{seen_evidence[evidence_key]}"
         memory_id = retain_memory(
             content=_evidence_sentence(evidence),
             tags=build_tags(
@@ -141,8 +169,9 @@ def retain_document(request: RetainRequest) -> RetainResponse:
             metadata={
                 "evidenceStatus": evidence.evidenceStatus.value if evidence.evidenceStatus else "",
                 "sourceFilename": request.filename,
+                "backendDocumentId": str(request.documentId),
             },
-            document_id=f"{doc_ref}:evidence:{index}",
+            document_id=f"{doc_ref}:evidence:{evidence_key}",
             context=f"Evidence observation extracted from {request.filename}",
             timestamp=evidence.observedAt,
         )
