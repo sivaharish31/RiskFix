@@ -501,4 +501,96 @@ class DocumentServiceTest {
         assertThat(existing.getStatus()).isEqualTo(FindingStatus.IN_PROGRESS);  // updated by newer
         assertThat(existing.getAuditYear()).isEqualTo(2026);                     // updated by newer
     }
+
+    // ── Null-title regression tests (fix for remediation/evidence PDFs) ──────
+
+    @Test
+    void newFindingWithNullTitleUsesDescriptionAsFallback() {
+        savedDoc();
+        when(textExtractionService.extractTextAndPageCount(any())).thenReturn(
+                new TextExtractionService.ExtractionResult("x".repeat(300), 0));
+        when(findingRepository.findByCode("FIND-002")).thenReturn(Optional.empty());
+
+        // AI returns null title (happens for remediation/evidence documents)
+        ExtractedFinding ef = new ExtractedFinding(
+                "FIND-002", null, "Missing backup restoration evidence",
+                null, "REMEDIATED", 2025, "BR-04");
+        when(aiMemoryClient.extract(any())).thenReturn(
+                Optional.of(new AiExtractResponse(List.of(ef), List.of(), List.of())));
+        ArgumentCaptor<Finding> captor = ArgumentCaptor.forClass(Finding.class);
+        when(findingRepository.save(captor.capture())).thenAnswer(inv -> inv.getArgument(0));
+        when(aiMemoryClient.retain(any())).thenReturn(Optional.of(new AiRetainResponse(1, List.of())));
+
+        UploadResponseDto result = documentService.uploadDocument(pdf());
+
+        assertThat(result.findingsExtracted()).isEqualTo(1);
+        Finding saved = captor.getValue();
+        assertThat(saved.getTitle()).isEqualTo("Missing backup restoration evidence");
+        assertThat(saved.getStatus()).isEqualTo(FindingStatus.REMEDIATED);
+        assertThat(saved.getAuditYear()).isEqualTo(2025);
+    }
+
+    @Test
+    void newFindingWithEmptyTitleUsesDescriptionAsFallback() {
+        savedDoc();
+        when(textExtractionService.extractTextAndPageCount(any())).thenReturn(
+                new TextExtractionService.ExtractionResult("x".repeat(300), 0));
+        when(findingRepository.findByCode("FIND-003")).thenReturn(Optional.empty());
+
+        ExtractedFinding ef = new ExtractedFinding(
+                "FIND-003", "   ", "Incomplete data retention documentation",
+                null, "IN_PROGRESS", 2025, "DR-02");
+        when(aiMemoryClient.extract(any())).thenReturn(
+                Optional.of(new AiExtractResponse(List.of(ef), List.of(), List.of())));
+        ArgumentCaptor<Finding> captor = ArgumentCaptor.forClass(Finding.class);
+        when(findingRepository.save(captor.capture())).thenAnswer(inv -> inv.getArgument(0));
+        when(aiMemoryClient.retain(any())).thenReturn(Optional.of(new AiRetainResponse(1, List.of())));
+
+        documentService.uploadDocument(pdf());
+
+        assertThat(captor.getValue().getTitle())
+                .isEqualTo("Incomplete data retention documentation");
+    }
+
+    @Test
+    void newFindingWithNullTitleAndNullDescriptionFallsBackToCode() {
+        savedDoc();
+        when(textExtractionService.extractTextAndPageCount(any())).thenReturn(
+                new TextExtractionService.ExtractionResult("x".repeat(300), 0));
+        when(findingRepository.findByCode("FIND-099")).thenReturn(Optional.empty());
+
+        ExtractedFinding ef = new ExtractedFinding(
+                "FIND-099", null, null, null, "OPEN", 2026, "AC-01");
+        when(aiMemoryClient.extract(any())).thenReturn(
+                Optional.of(new AiExtractResponse(List.of(ef), List.of(), List.of())));
+        ArgumentCaptor<Finding> captor = ArgumentCaptor.forClass(Finding.class);
+        when(findingRepository.save(captor.capture())).thenAnswer(inv -> inv.getArgument(0));
+        when(aiMemoryClient.retain(any())).thenReturn(Optional.of(new AiRetainResponse(1, List.of())));
+
+        documentService.uploadDocument(pdf());
+
+        assertThat(captor.getValue().getTitle()).isEqualTo("FIND-099");
+    }
+
+    @Test
+    void explicitTitleStillUsedWhenPresent() {
+        savedDoc();
+        when(textExtractionService.extractTextAndPageCount(any())).thenReturn(
+                new TextExtractionService.ExtractionResult("x".repeat(300), 0));
+        when(findingRepository.findByCode("FIND-001")).thenReturn(Optional.empty());
+
+        ExtractedFinding ef = new ExtractedFinding(
+                "FIND-001", "Inconsistent privileged access reviews", "Desc text",
+                "HIGH", "OPEN", 2024, "AC-01");
+        when(aiMemoryClient.extract(any())).thenReturn(
+                Optional.of(new AiExtractResponse(List.of(ef), List.of(), List.of())));
+        ArgumentCaptor<Finding> captor = ArgumentCaptor.forClass(Finding.class);
+        when(findingRepository.save(captor.capture())).thenAnswer(inv -> inv.getArgument(0));
+        when(aiMemoryClient.retain(any())).thenReturn(Optional.of(new AiRetainResponse(1, List.of())));
+
+        documentService.uploadDocument(pdf());
+
+        assertThat(captor.getValue().getTitle())
+                .isEqualTo("Inconsistent privileged access reviews");
+    }
 }

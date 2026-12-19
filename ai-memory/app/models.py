@@ -85,7 +85,12 @@ class _PartialDateMixin(BaseModel):
 # --------------------------------------------------------------------------
 class ExtractedFinding(BaseModel):
     code: str
-    title: str
+    # Nullable from the model's perspective: remediation and evidence documents
+    # state finding codes and statuses without repeating full audit titles. Rather
+    # than dropping an otherwise valid finding, we fall back to the description
+    # (which Gemini does populate) or, as a last resort, the finding code itself.
+    # We never invent a title: the fallback is always content already in the record.
+    title: str | None = None
     description: str | None = None
     # Nullable on purpose: if the document does not state a severity we return
     # null rather than guessing. Never invent a value the source does not contain.
@@ -93,6 +98,29 @@ class ExtractedFinding(BaseModel):
     status: FindingStatus | None = None
     auditYear: int | None = None
     controlCode: str | None = None
+
+    @field_validator("title", mode="before")
+    @classmethod
+    def _coerce_title(cls, value: object) -> str | None:
+        """Reject empty/whitespace-only strings; keep None for downstream fallback."""
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value  # type: ignore[return-value]
+
+    def effective_title(self) -> str:
+        """Return the best available title without inventing content.
+
+        Priority: explicit title → first 120 chars of description → finding code.
+        Only called when a consumer needs a non-null display string; the stored
+        field may still be None so callers that care about data provenance can
+        distinguish 'known title' from 'derived title'.
+        """
+        if self.title:
+            return self.title
+        if self.description:
+            snippet = self.description.strip()
+            return snippet[:120] + ("…" if len(snippet) > 120 else "")
+        return self.code
 
 
 class ExtractedControl(_PartialDateMixin):

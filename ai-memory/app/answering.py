@@ -119,7 +119,7 @@ def _format_records(records: CurrentRecords) -> str:
         return "(No current records were supplied.)"
     lines = []
     for finding in records.findings:
-        bits = [f"- FINDING {finding.code}: {finding.title}"]
+        bits = [f"- FINDING {finding.code}: {finding.effective_title()}"]
         if finding.status:
             bits.append(f"status={finding.status.value}")
         if finding.severity:
@@ -164,7 +164,7 @@ def _source_records(
     for finding in records.findings:
         if finding.code in cited_findings:
             sources.append(
-                SourceRecord(type="FINDING", id=finding.code, label=finding.title)
+                SourceRecord(type="FINDING", id=finding.code, label=finding.effective_title())
             )
     for control in records.controls:
         if control.code in cited_controls:
