@@ -1,5 +1,9 @@
 # Deploying RiskFix
 
+> **Not used for the submission.** The team decided not to deploy; the demo runs locally
+> (`RUN-LOCAL.md`). Kept for reference only, so its steps and the 18 December deadline
+> below may be out of date.
+
 Two deployable pieces today: the **frontend** (static) and the **AI & memory service**
 (Python). The **backend** needs a Java host plus MySQL and comes last.
 

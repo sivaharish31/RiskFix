@@ -6,11 +6,15 @@ chat all answering from real memory.
 
 ## No database to install
 
-The backend ships an **`h2` profile** that runs on an in-memory database, so nothing has
-to be installed. MySQL is still the default — see `application.properties.example` — and
-this profile is for local development, the demo, and any host without a managed MySQL.
+The backend ships an **`h2` profile** that runs on a **file-backed** H2 database in
+`backend/data/` (gitignored), so nothing has to be installed. MySQL is still the default —
+see `application.properties.example` — and this profile is for local development, the
+demo, and any host without a managed MySQL.
 
-Everything resets when the backend stops, which is what you want for a repeatable demo.
+Data **survives a restart**. To reset the backend's records, stop it and delete
+`backend/data/riskfix.mv.db`. That does **not** reset the agent's memory: Hindsight is a
+separate store, and a re-upload adds to it (see `HINDSIGHT-NOTES.md`). Set `H2_FILE` to an
+absolute path if you launch the jar from somewhere other than `backend/`.
 
 ## Start the three services
 
@@ -91,9 +95,9 @@ Then:
   they resolved?"* → recalls FIND-001, states the remediation, and separates it from
   independently verified current evidence
 
-Browse the in-memory tables at <http://localhost:8080/h2-console> (JDBC URL
-`jdbc:h2:mem:riskfix`, user `sa`, no password) to show a judge the findings really did
-change in the database.
+Browse the tables at <http://localhost:8080/h2-console> (JDBC URL
+`jdbc:h2:file:./data/riskfix;MODE=MySQL;AUTO_SERVER=TRUE`, user `sa`, no password) to
+show a judge the findings really did change in the database.
 
 ## Known wrinkle for the frontend
 
