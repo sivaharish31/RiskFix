@@ -85,9 +85,16 @@ class Settings:
         # Where the timeline snapshots live. Hindsight's own
         # get_mental_model_history returns [] on our plan, so the before/after has
         # to be recorded on our side; see mental_model.py.
-        self.snapshot_path: str = os.getenv(
-            "SNAPSHOT_PATH", "ai-memory/data/mental-model-snapshots.json"
+        #
+        # The default is per bank. The timeline is a file, not a bank, so two banks
+        # sharing one file would interleave their snapshots and show one bank's
+        # history under another's name. The original bank keeps the original file.
+        default_snapshots = (
+            "ai-memory/data/mental-model-snapshots.json"
+            if self.hindsight_bank_id == "nexora-demo"
+            else f"ai-memory/data/mental-model-snapshots-{self.hindsight_bank_id}.json"
         )
+        self.snapshot_path: str = os.getenv("SNAPSHOT_PATH", default_snapshots)
         # How long a background refresh waits for Hindsight to regenerate the
         # narrative before giving up and snapshotting whatever is current.
         self.refresh_wait_s: float = float(os.getenv("REFRESH_WAIT_S", "75"))
