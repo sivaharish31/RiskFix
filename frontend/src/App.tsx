@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { RiskShield3D } from "./components/RiskShield3D";
 import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import { MemoryChip } from "./components/MemoryChip";
 import { ChatCompare } from "./components/ChatCompare";
 import { SceneBackground } from "./components/SceneBackground";
@@ -769,13 +770,13 @@ const [dataMode, setDataMode] = useState<"loading" | "api" | "demo">("loading");
         </motion.div>
 
         {remediationLoading && (
-          <section className="panel">
+          <section className="panel padded">
             <p>Analysing remediation risks...</p>
           </section>
         )}
 
         {!remediationLoading && remediationError && (
-          <section className="panel">
+          <section className="panel padded">
             <h3>Unable to load remediation risks</h3>
             <p className="muted">{remediationError}</p>
             <button className="icon-btn" onClick={loadRemediation}>
@@ -786,7 +787,7 @@ const [dataMode, setDataMode] = useState<"loading" | "api" | "demo">("loading");
 
         {!remediationLoading && !remediationError &&
           remediation?.generatedAt === null && (
-            <section className="panel">
+            <section className="panel padded">
               <h3>Remediation analysis unavailable</h3>
               <p className="muted">
                 The AI service couldn't check remediation risks.
@@ -802,7 +803,7 @@ const [dataMode, setDataMode] = useState<"loading" | "api" | "demo">("loading");
           remediation?.generatedAt !== null &&
           remediation?.generatedAt !== undefined &&
           remediation.atRisk.length === 0 && (
-            <section className="panel">
+            <section className="panel padded">
               <h3>No remediation risks identified</h3>
               <p className="muted">
                 The latest analysis found no findings requiring remediation attention.
@@ -947,7 +948,7 @@ const [dataMode, setDataMode] = useState<"loading" | "api" | "demo">("loading");
           />
         </motion.div>
 
-        <motion.section variants={fadeUp} className="panel">
+        <motion.section variants={fadeUp} className="panel padded">
           <div className="toolbar">
             <div>
               <span className="eyebrow">TARGET YEAR</span>
@@ -971,7 +972,7 @@ const [dataMode, setDataMode] = useState<"loading" | "api" | "demo">("loading");
         </motion.section>
 
         {readinessLoading && (
-          <motion.section variants={fadeUp} className="panel">
+          <motion.section variants={fadeUp} className="panel padded">
             <p>Generating your audit readiness assessment...</p>
             <p className="muted">
               The first assessment may take around 15 seconds.
@@ -980,7 +981,7 @@ const [dataMode, setDataMode] = useState<"loading" | "api" | "demo">("loading");
         )}
 
         {!readinessLoading && readinessError && (
-          <motion.section variants={fadeUp} className="panel">
+          <motion.section variants={fadeUp} className="panel padded">
             <h3>Unable to load audit readiness</h3>
             <p className="muted">{readinessError}</p>
             <button className="icon-btn" onClick={loadReadiness}>
@@ -990,7 +991,7 @@ const [dataMode, setDataMode] = useState<"loading" | "api" | "demo">("loading");
         )}
 
         {!readinessLoading && !readinessError && readiness?.generatedAt === null && (
-          <motion.section variants={fadeUp} className="panel">
+          <motion.section variants={fadeUp} className="panel padded">
             <h3>Readiness assessment unavailable</h3>
             <p className="muted">
               The AI service could not generate a readiness assessment.
@@ -1004,7 +1005,7 @@ const [dataMode, setDataMode] = useState<"loading" | "api" | "demo">("loading");
           readiness !== null &&
           readiness.generatedAt !== null &&
           readiness.controls.length === 0 && (
-            <motion.section variants={fadeUp} className="panel">
+            <motion.section variants={fadeUp} className="panel padded">
               <h3>No readiness signals returned</h3>
               <p className="muted">
                 The assessment completed, but no control-level readiness
@@ -1019,7 +1020,7 @@ const [dataMode, setDataMode] = useState<"loading" | "api" | "demo">("loading");
           readiness.generatedAt !== null &&
           readiness.controls.length > 0 && (
             <>
-              <motion.section variants={fadeUp} className="panel">
+              <motion.section variants={fadeUp} className="panel padded">
                 <span className="eyebrow">READINESS SUMMARY</span>
                 <p>{readiness.summary}</p>
               </motion.section>
@@ -1081,7 +1082,7 @@ const [dataMode, setDataMode] = useState<"loading" | "api" | "demo">("loading");
                 </div>
               </motion.div>
 
-              <motion.section variants={fadeUp} className="panel">
+              <motion.section variants={fadeUp} className="panel padded">
                 <span className="eyebrow">ASSESSMENT PROVENANCE</span>
                 <h3>Based on memory records</h3>
                 <p className="muted">
@@ -1186,7 +1187,7 @@ const [dataMode, setDataMode] = useState<"loading" | "api" | "demo">("loading");
           />
         </motion.div>
 
-        <motion.section variants={fadeUp} className="panel">
+        <motion.section variants={fadeUp} className="panel padded">
           <div className="toolbar">
             <div>
               <span className="eyebrow">MENTAL MODEL</span>
@@ -1237,7 +1238,7 @@ const [dataMode, setDataMode] = useState<"loading" | "api" | "demo">("loading");
 
           {!mentalModelLoading && !mentalModelError && mentalModel && (
             <div className="mental-model-content">
-              <ReactMarkdown>{mentalModel.content}</ReactMarkdown>
+              <ReactMarkdown remarkPlugins={[remarkGfm]}>{mentalModel.content}</ReactMarkdown>
             </div>
           )}
 
@@ -1246,7 +1247,7 @@ const [dataMode, setDataMode] = useState<"loading" | "api" | "demo">("loading");
           )}
         </motion.section>
 
-        <motion.section variants={fadeUp} className="panel">
+        <motion.section variants={fadeUp} className="panel padded">
           <div className="panel-heading">
             <div>
               <span className="eyebrow">MODEL HISTORY</span>
@@ -1279,7 +1280,7 @@ const [dataMode, setDataMode] = useState<"loading" | "api" | "demo">("loading");
                     <details>
                       <summary>View snapshot</summary>
                       <div className="mental-model-content">
-                        <ReactMarkdown>{snapshot.content}</ReactMarkdown>
+                        <ReactMarkdown remarkPlugins={[remarkGfm]}>{snapshot.content}</ReactMarkdown>
                       </div>
                     </details>
                   </div>
