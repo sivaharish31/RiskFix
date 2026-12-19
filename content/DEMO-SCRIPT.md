@@ -19,6 +19,7 @@ present from a run that did not end in `SEEDED AND VERIFIED`.**
 ### Pre-flight checklist
 
 - [ ] `demo-reset.ps1` ran green, last line `SEEDED AND VERIFIED`
+- [ ] AI health confirms `bankId=nexora-demo-v3` and all three stubs are `false`
 - [ ] Called `GET /api/readiness?targetYear=2027` once. The first call takes 10-14 s, then it is
       cached for 10 minutes. Do this inside the 10 minutes before you start
 - [ ] Asked one chat question to warm the model
@@ -61,20 +62,15 @@ If a screen misbehaves, the same data is demoable at `http://localhost:8000/docs
 ## 2. What reset does not reset
 
 `-Clean` empties the **backend database**. It does **not** empty Hindsight.
-
-- The memory bank is cumulative by design and cannot be rewound. Each upload gets a new
-  `doc:<id>`, so uploading the same file twice stores it twice. Recall deduplicates, so
-  answers are unaffected.
-- Consequence for the demo: a seeded run starts on a bank that already holds all three audit
-  years, so the memory timeline will **not** visibly deepen across the three uploads. A
-  genuinely fresh bank would show that, at the cost of early questions having no history to
-  recall.
+- The demo uses a dedicated, freshly seeded Hindsight memory bank: `nexora-demo-v3`.
+- Memory keys are based on filenames rather than generated `doc:<id>` identifiers.
+  Re-uploading the same file replaces its existing memories instead of creating duplicates.
+- `-Clean` resets the backend database only. It does not empty or recreate the Hindsight bank.
 - The AI service also keeps `ai-memory/data/mental-model-snapshots.json` and an in-process
-  readiness cache. A true reset has to account for both.
-- **Chosen mode: accumulated bank (the current default).** This is the lead's call together with
-  Member 3 (issue #29). If it changes to a fresh bank, update this line and the beat 2 and
-  beat 3 expectations above, because the first answers will have less history.
-
+  readiness cache. A full reset must account for both.
+- **Chosen mode: fresh seeded bank (`nexora-demo-v3`).** The bank must be seeded with the
+  expected demo data before the presentation. The AI service must report this bank ID
+  and all three stub settings must be `false` in `/health`.
 The script prints the bank id at the end, so you always know which bank you are standing on.
 
 ## 3. Fallbacks

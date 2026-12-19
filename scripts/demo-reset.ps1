@@ -75,8 +75,8 @@ $Steps = @(
     },
     @{
         Number = 2
-        File   = 'nexora-remediation-2025.docx'
-        Type   = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+        File   = 'nexora-remediation-2025.pdf'
+        Type   = 'application/pdf'
         Label  = '2025 remediation report'
         Establishes = [ordered]@{
             'FIND-001' = (New-F 'HIGH'   'REMEDIATED'  2025 'AC-01')
@@ -228,31 +228,55 @@ function Invoke-Clean {
 # ---------------------------------------------------------------------------------------
 # Health: name WHICH dependency is down, then stop
 # ---------------------------------------------------------------------------------------
+
 function Test-Health {
     Write-Step 'Health'
+
+    try {
+        $ai = Get-Json "$AiUrl/health" 10
+    } catch {
+        Stop-Demo "AI service is not reachable at $AiUrl/health. Start the AI & memory service."
+    }
+
+    if ($ai.bankId -ne 'nexora-demo-v3') {
+        Stop-Demo "Wrong Hindsight bank: '$($ai.bankId)'. Expected 'nexora-demo-v3'."
+    }
+
+    if (-not $ai.geminiReachable) {
+        Stop-Demo 'Gemini is not reachable.'
+    }
+
+    if (-not $ai.hindsightReachable) {
+        Stop-Demo 'Hindsight is not reachable.'
+    }
+
+    foreach ($name in @('extraction', 'memory', 'answer')) {
+        if ($ai.config.stubs.$name -ne $false) {
+            Stop-Demo "Stub '$name' is enabled. All three stubs must be false."
+        }
+    }
+
     try {
         $h = Get-Json "$BackendUrl/api/health" 10
     } catch {
-        Stop-Demo "Backend is not reachable at $BackendUrl/api/health ($($_.Exception.Message)). Start it, or re-run with -Clean."
+        Stop-Demo "Backend is not reachable at $BackendUrl/api/health. Start it, or re-run with -Clean."
     }
+
     if ($h.status -ne 'UP') {
         Stop-Demo "Backend reports status '$($h.status)', expected UP."
     }
+
     if ($h.aiService -ne 'UP') {
-        $extra = ''
-        try {
-            $ai = Get-Json "$AiUrl/health" 10
-            $extra = " The AI service itself says status='$($ai.status)', geminiReachable=$($ai.geminiReachable), hindsightReachable=$($ai.hindsightReachable)."
-        } catch {
-            $extra = " $AiUrl/health did not answer: the AI & memory service (port 8000) is not running."
-        }
-        Stop-Demo ("AI service is NOT up (backend health: aiService='$($h.aiService)')." + $extra)
+        Stop-Demo "Backend reports AI service status '$($h.aiService)', expected UP."
     }
+
     if ($h.hindsight -ne 'UP') {
-        Stop-Demo "Hindsight is NOT up (backend health: hindsight='$($h.hindsight)'). Check HINDSIGHT_API_KEY in .env: it must be a Hindsight Cloud key."
+        Stop-Demo "Backend reports Hindsight status '$($h.hindsight)', expected UP."
     }
-    Write-Ok "backend=UP  aiService=UP  hindsight=UP"
+
+    Write-Ok "backend=UP  aiService=UP  hindsight=UP  bank=$($ai.bankId)  stubs=OFF"
 }
+
 
 # ---------------------------------------------------------------------------------------
 # Findings: fetch, print, assert
@@ -427,7 +451,7 @@ function Show-Bank {
     } catch {
         Write-Warn "Could not read $AiUrl/health for the bank id: $($_.Exception.Message)"
     }
-    Write-Warn 'Reset cleared the backend database only. The Hindsight bank is cumulative and was NOT emptied.'
+    Write-Info 'Using dedicated demo bank nexora-demo-v3. Re-uploaded files replace their own memories.'
 }
 
 # ---------------------------------------------------------------------------------------
