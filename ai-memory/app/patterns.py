@@ -99,26 +99,43 @@ def normalise_status_text(text: str) -> str:
     return re.sub(r"[_\s]+", " ", text.upper())
 
 
-# Worst first: when several memories speak about one control, the least
-# trustworthy state wins, so an unverified mention is never outvoted.
-_STATUS_RANK = (
+# Evidence states that do not support a remediation claim, worst first. OUTDATED
+# and PENDING_VERIFICATION both mean "nobody has confirmed this is true now".
+_UNSUPPORTED = (
     EvidenceStatus.MISSING,
-    EvidenceStatus.OUTDATED,
     EvidenceStatus.PENDING_VERIFICATION,
-    EvidenceStatus.VERIFIED,
+    EvidenceStatus.OUTDATED,
 )
 
 
-def evidence_status_in(text: str) -> EvidenceStatus | None:
-    """The worst evidence status a memory's text states, in either spelling.
+def _status_in(text: str, status: EvidenceStatus) -> bool:
+    return normalise_status_text(status.value) in normalise_status_text(text)
 
-    Word-bounded, so "UNVERIFIED" is not read as VERIFIED.
+
+def evidence_by_control(
+    policy: list[MemoryItem], evidence: list[MemoryItem]
+) -> dict[str, EvidenceStatus]:
+    """Current evidence state per control. Worst case wins.
+
+    A control with one memory saying VERIFIED and another saying MISSING is not
+    verified: something is unaccounted for. Resolving that to VERIFIED would hide
+    exactly the gap this endpoint exists to surface.
     """
-    haystack = normalise_status_text(text)
-    for status in _STATUS_RANK:
-        if re.search(rf"\b{re.escape(normalise_status_text(status.value))}\b", haystack):
-            return status
-    return None
+    worst: dict[str, EvidenceStatus] = {}
+    for item in (*policy, *evidence):
+        control = _tag_value(item, "control:")
+        if not control:
+            continue
+        for status in (*_UNSUPPORTED, EvidenceStatus.VERIFIED):
+            if not _status_in(item.text, status):
+                continue
+            current = worst.get(control)
+            if current is None or (
+                current is EvidenceStatus.VERIFIED and status is not EvidenceStatus.VERIFIED
+            ):
+                worst[control] = status
+            break
+    return worst
 
 
 def _fetch(tag: str, limit: int = 300) -> list[MemoryItem]:
@@ -239,18 +256,7 @@ def detect_recurring_findings(min_years: int = 2) -> RecurringResponse:
             severity_by_control_year[control][year] |= severities_in(item.text)
 
     # Current evidence state per control, from policy and evidence memories.
-    evidence_by_control: dict[str, EvidenceStatus] = {}
-    for tag in ("kind:policy", "kind:evidence"):
-        for item in _fetch(tag):
-            control = _tag_value(item, "control:")
-            if not control:
-                continue
-            status = evidence_status_in(item.text)
-            if status is None:
-                continue
-            existing = evidence_by_control.get(control)
-            if existing is None or _STATUS_RANK.index(status) < _STATUS_RANK.index(existing):
-                evidence_by_control[control] = status
+    evidence_state = evidence_by_control(_fetch("kind:policy"), _fetch("kind:evidence"))
 
     patterns: list[RecurringFinding] = []
     for control, years in years_by_control.items():
@@ -262,7 +268,7 @@ def detect_recurring_findings(min_years: int = 2) -> RecurringResponse:
         supporting = dedupe_memories(memories_by_control[control])[
             :MAX_SUPPORTING_MEMORIES
         ]
-        evidence = evidence_by_control.get(control)
+        evidence = evidence_state.get(control)
         patterns.append(
             RecurringFinding(
                 controlCode=control,
