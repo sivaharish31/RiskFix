@@ -1,0 +1,57 @@
+DEMO DATA - FICTIONAL ORGANISATION - NOT A REAL AUDIT
+
+NEXORA TECHNOLOGIES
+Independent Verification Report - Backup Restoration Testing
+Verification Period: 4 January 2027 - 29 January 2027
+Report Issued: 2 February 2027
+Prepared by: Internal Audit Function
+
+-------------------------------------------------------------------------------
+1. PURPOSE
+
+This report records the independent verification of remediation for the backup
+restoration gap raised as FIND-002 in the 2024 audit and raised again as FIND-007 in
+the 2026 audit. Internal Audit observed a full restoration test and examined the test
+log itself, rather than relying on a management assertion.
+
+-------------------------------------------------------------------------------
+2. VERIFICATION RESULT
+
+FIND-007 - Backup restoration testing still not evidenced
+Related control: BR-04 (Backup Restoration Testing)
+Status: REMEDIATED
+Evidence: VERIFIED
+
+Following the failed restoration test of 4 May 2026, Operations corrected the backup
+volume configuration that prevented recovery. A full restoration of the production
+customer database was then performed on 19 January 2027 under the observation of
+Internal Audit. The restore completed in 2 hours 40 minutes against the four-hour
+recovery time objective. Row counts and checksums for all restored tables matched the
+source system. The signed test log (LOG-2027-01) was provided to and retained by
+Internal Audit, and was reviewed by the Head of Internal Audit on 26 January 2027.
+Control BR-04 is assessed as operating effectively as at the date of this report.
+
+FIND-002 - Missing backup restoration evidence
+Related control: BR-04 (Backup Restoration Testing)
+Status: REMEDIATED
+Evidence: VERIFIED
+
+The restoration evidence that was missing in 2024 and unverified in 2025 now exists
+and has been independently verified through the 19 January 2027 test described above.
+The quarterly restoration schedule required by the procedure approved on 3 March 2025
+has been re-baselined, with the next test scheduled for April 2027.
+
+-------------------------------------------------------------------------------
+3. CONTROLS ASSESSED
+
+BR-04  Backup Restoration Testing        - Operating effectively
+
+-------------------------------------------------------------------------------
+4. SUMMARY
+
+This is the first independently verified restoration test for control BR-04 since the
+2024 audit. Verification does not remove the history of the control: it failed to
+produce evidence in two consecutive audits and failed a restoration test in May 2026.
+Continued quarterly testing is required before the control can be treated as stable.
+
+END OF REPORT - DEMO DATA

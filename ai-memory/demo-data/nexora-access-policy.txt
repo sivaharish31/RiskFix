@@ -1,0 +1,55 @@
+DEMO DATA - FICTIONAL ORGANISATION - NOT A REAL POLICY
+
+NEXORA TECHNOLOGIES
+Privileged Access Management Policy
+Policy Owner: Chief Information Security Officer
+Version: 3.0
+Effective Date: 1 January 2025
+Next Review Date: 1 January 2027
+Related control: AC-01 (Privileged Access Review)
+
+-------------------------------------------------------------------------------
+1. PURPOSE
+
+This policy sets out how Nexora Technologies grants, reviews and removes privileged
+access to its production systems, so that access is limited to those who need it and
+the checks that prove it can be re-performed by an independent party.
+
+-------------------------------------------------------------------------------
+2. SCOPE
+
+This policy applies to all employees, contractors and service accounts holding
+administrative or otherwise privileged access to in-scope production systems.
+
+-------------------------------------------------------------------------------
+3. REQUIREMENTS
+
+3.1 Quarterly review
+All privileged accounts must be reviewed every quarter by the owner of the system they
+access. Each review must be signed off by the CISO or a named delegate.
+
+3.2 Stale accounts
+Accounts that are no longer needed must be disabled within 5 business days of being
+identified.
+
+3.3 Contractor accounts
+Contractor accounts must expire on the contract end date and must not be extended
+without written approval from the system owner.
+
+3.4 Evidence retention
+Records of each access review, including the account list and the sign-off, must be
+retained for a minimum of two years so that Internal Audit can independently
+re-perform a review.
+
+-------------------------------------------------------------------------------
+4. ROLES
+
+The CISO owns this policy. System owners perform the quarterly reviews. Internal Audit
+independently re-performs a sample of reviews each year.
+
+-------------------------------------------------------------------------------
+5. APPROVAL
+
+Approved by the Chief Information Security Officer on 15 December 2024.
+
+END OF POLICY - DEMO DATA
