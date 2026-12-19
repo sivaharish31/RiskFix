@@ -157,6 +157,7 @@ class ChatControllerTest {
         assertThat(captured.get(0).getQuestion()).isEqualTo(captured.get(1).getQuestion());
         assertThat(captured.get(0).getUseMemory()).isTrue();
         assertThat(captured.get(1).getUseMemory()).isFalse();
+        assertThat(captured.get(0).getRecords()).isSameAs(captured.get(1).getRecords());
     }
 
     @Test
