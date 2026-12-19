@@ -1,0 +1,2 @@
+Plain notes, not an audit document.
+This file type is not supported by the upload endpoint.
