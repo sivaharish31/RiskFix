@@ -6,13 +6,25 @@ import {
   Bot, Brain, Check, ChevronRight, CircleHelp, Clock3, Database,
   FileSearch, FileText, LayoutDashboard, LockKeyhole, Menu,
   MoreHorizontal, Plus, RefreshCw, Search, Send, Shield,
-  ShieldAlert, ShieldCheck, Sparkles, TrendingUp, Upload, X
+  ShieldAlert, ShieldCheck, Sparkles, Upload, X
 } from "lucide-react";
 import { RiskShield3D } from "./components/RiskShield3D";
+import ReactMarkdown from "react-markdown";
 import { MemoryChip } from "./components/MemoryChip";
 import { ChatCompare } from "./components/ChatCompare";
 import { SceneBackground } from "./components/SceneBackground";
 import { LandingPage } from "./components/LandingPage";
+import {
+  getRemediationRisks,
+  getReadiness,
+  getMentalModel,
+  refreshMentalModel,
+  getMentalModelTimeline,
+  type RemediationResponse,
+  type ReadinessResponse,
+  type MentalModel,
+  type MentalModelSnapshot
+} from "./lib/api";
 import "./App.css";
 
 // Set VITE_API_URL at build time to point a deployed frontend at a deployed backend
@@ -147,6 +159,8 @@ const navigation = [
   { id: "overview",   label: "Overview",      icon: LayoutDashboard },
   { id: "documents",  label: "Documents",      icon: FileText        },
   { id: "findings",   label: "Risk findings",  icon: ShieldAlert     },
+  { id: "remediation", label: "Remediation risk", icon: AlertTriangle },
+    { id: "readiness", label: "Audit readiness", icon: ShieldCheck },
   { id: "controls",   label: "Controls",       icon: ShieldCheck     },
   { id: "assistant",  label: "AI assistant",        icon: Bot             },
   { id: "comparison", label: "Compare responses",  icon: ArrowLeftRight  },
@@ -204,7 +218,18 @@ function App() {
   const [connected, setConnected] = useState(false);
   const [loading, setLoading] = useState(false);
   const [notice, setNotice] = useState("");
-  const [memoryItems, setMemoryItems] = useState<MemoryItem[]>([]);
+  const [remediation, setRemediation] = useState<RemediationResponse | null>(null);
+  const [remediationLoading, setRemediationLoading] = useState(false);
+  const [remediationError, setRemediationError] = useState("");
+  const [readiness, setReadiness] = useState<ReadinessResponse | null>(null);
+  const [readinessLoading, setReadinessLoading] = useState(false);
+  const [readinessError, setReadinessError] = useState("");
+  const [mentalModel, setMentalModel] = useState<MentalModel | null>(null);
+  const [mentalModelTimeline, setMentalModelTimeline] = useState<MentalModelSnapshot[]>([]);
+  const [mentalModelLoading, setMentalModelLoading] = useState(false);
+  const [mentalModelError, setMentalModelError] = useState("");
+  const [modelRefreshLoading, setModelRefreshLoading] = useState(false);
+  const [modelRefreshMessage, setModelRefreshMessage] = useState("");
   const [overviewLoaded, setOverviewLoaded] = useState(false);
   const [mode, setMode] = useState<"landing" | "app">("landing");
   const fileRef = useRef<HTMLInputElement>(null);
@@ -212,6 +237,130 @@ function App() {
 
   const navRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const [indicatorStyle, setIndicatorStyle] = useState({ top: 0, height: 44 });
+  const loadRemediation = useCallback(async () => {
+    setRemediationLoading(true);
+    setRemediationError("");
+
+    try {
+      const result = await getRemediationRisks();
+      setRemediation(result);
+    } catch (error) {
+      setRemediationError(
+        error instanceof Error ? error.message : "Unable to load remediation risks."
+      );
+      setRemediation(null);
+    } finally {
+      setRemediationLoading(false);
+    }
+  }, []);
+  const loadReadiness = useCallback(async () => {
+    setReadinessLoading(true);
+    setReadinessError("");
+
+    try {
+      const result = await getReadiness(2027);
+      setReadiness(result);
+    } catch (error) {
+      setReadinessError(
+        error instanceof Error
+          ? error.message
+          : "Unable to load audit readiness."
+      );
+      setReadiness(null);
+    } finally {
+    setReadinessLoading(false);
+    }
+  }, []);
+  const loadMentalModel = useCallback(async () => {
+    setMentalModelLoading(true);
+    setMentalModelError("");
+
+    try {
+      const [model, timeline] = await Promise.all([
+        getMentalModel(),
+        getMentalModelTimeline()
+      ]);
+
+      setMentalModel(model);
+      setMentalModelTimeline(timeline);
+    } catch (error) {
+      setMentalModelError(
+        error instanceof Error
+          ? error.message
+          : "Unable to load the risk memory model."
+      );
+    } finally {
+      setMentalModelLoading(false);
+    }
+  }, []);
+  const handleMentalModelRefresh = async () => {
+    setModelRefreshLoading(true);
+    setModelRefreshMessage("");
+    setMentalModelError("");
+
+    const previousTimestamp = mentalModel?.lastRefreshedAt ?? null;
+    const wasStale = mentalModel?.isStale ?? false;
+
+    try {
+      const result = await refreshMentalModel();
+
+      setModelRefreshMessage(
+        `Refresh queued. Operation ID: ${result.operationId}. Waiting for the updated model...`
+      );
+
+      let refreshed = false;
+
+      for (let attempt = 0; attempt < 8; attempt++) {
+        await new Promise((resolve) => setTimeout(resolve, 15000));
+
+        const updatedModel = await getMentalModel();
+
+        const completed =
+          updatedModel.lastRefreshedAt !== previousTimestamp ||
+          (wasStale && !updatedModel.isStale);
+
+        if (completed) {
+          setMentalModel(updatedModel);
+
+          const timeline = await getMentalModelTimeline();
+          setMentalModelTimeline(timeline);
+
+          setModelRefreshMessage("Mental model refreshed successfully.");
+          refreshed = true;
+          break;
+        }
+      }
+
+      if (!refreshed) {
+        setModelRefreshMessage(
+          "Refresh is still queued or processing. Reopen Risk Memory later to check the updated model."
+        );
+      }
+    } catch (error) {
+      setMentalModelError(
+        error instanceof Error
+          ? error.message
+          : "Unable to refresh the mental model."
+      );
+    } finally {
+      setModelRefreshLoading(false);
+    }
+  };
+  useEffect(() => {
+    if (page === "remediation") {
+      loadRemediation();
+    }
+  }, [page, loadRemediation]);
+  useEffect(() => {
+    if (page === "readiness") {
+      loadReadiness();
+  }
+  }, [page, loadReadiness]);
+    useEffect(() => {
+    if (page === "memory") {
+      loadMentalModel();
+    }
+  }, [page, loadMentalModel]);
 
   useEffect(() => {
     const el = navRefs.current[page];
@@ -221,12 +370,11 @@ function App() {
   /* Shared refetch — called on boot and after a successful upload */
   const refetchData = useCallback(async () => {
     try {
-      const [f, d, c, m] = await Promise.all([
-        fetch(`${API}/api/findings`),
-        fetch(`${API}/api/documents`),
-        fetch(`${API}/api/controls`),
-        fetch(`${API}/api/memory/recent?limit=20`)
-      ]);
+    const [f, d, c] = await Promise.all([
+  fetch(`${API}/api/findings`),
+  fetch(`${API}/api/documents`),
+  fetch(`${API}/api/controls`)
+]);
       if (f.ok) {
         const data = await f.json();
         setFindings(Array.isArray(data) ? data : data.findings ?? demoFindings);
@@ -238,10 +386,6 @@ function App() {
       if (c.ok) {
         const data = await c.json();
         setControls(Array.isArray(data) ? data : data.controls ?? demoControls);
-      }
-      if (m.ok) {
-        const data = await m.json();
-        setMemoryItems(Array.isArray(data) ? data : data.memories ?? []);
       }
     } catch {
       // Demo data remains available when the backend is offline.
@@ -588,7 +732,152 @@ function App() {
       </motion.div>
     );
   }
+  function renderRemediation() {
+    return (
+      <motion.div variants={staggerContainer} initial="hidden" animate="visible">
+        <motion.div variants={fadeUp}>
+          <PageHeader
+            eyebrow="REMEDIATION INTELLIGENCE"
+            title="Remediation risk"
+            description="Identify audit findings where unresolved evidence or outdated verification creates a risk of recurrence."
+          />
+        </motion.div>
 
+        <motion.div variants={fadeUp} className="toolbar">
+          <div>
+            <span className="muted small-text">
+              {remediation?.generatedAt
+                ? `Last analysed: ${new Date(remediation.generatedAt).toLocaleString()}`
+                : "Remediation analysis"}
+            </span>
+          </div>
+          <button
+            className="icon-btn"
+            title="Refresh remediation risks"
+            onClick={loadRemediation}
+            disabled={remediationLoading}
+          >
+            <RefreshCw size={17} />
+          </button>
+        </motion.div>
+
+        {remediationLoading && (
+          <section className="panel">
+            <p>Analysing remediation risks...</p>
+          </section>
+        )}
+
+        {!remediationLoading && remediationError && (
+          <section className="panel">
+            <h3>Unable to load remediation risks</h3>
+            <p className="muted">{remediationError}</p>
+            <button className="icon-btn" onClick={loadRemediation}>
+              <RefreshCw size={16} /> Retry
+            </button>
+          </section>
+        )}
+
+        {!remediationLoading && !remediationError &&
+          remediation?.generatedAt === null && (
+            <section className="panel">
+              <h3>Remediation analysis unavailable</h3>
+              <p className="muted">
+                The AI service couldn't check remediation risks.
+                Please try again later.
+              </p>
+              <button className="icon-btn" onClick={loadRemediation}>
+                <RefreshCw size={16} /> Try again
+              </button>
+            </section>
+          )}
+
+        {!remediationLoading && !remediationError &&
+          remediation?.generatedAt !== null &&
+          remediation?.generatedAt !== undefined &&
+          remediation.atRisk.length === 0 && (
+            <section className="panel">
+              <h3>No remediation risks identified</h3>
+              <p className="muted">
+                The latest analysis found no findings requiring remediation attention.
+              </p>
+            </section>
+          )}
+
+        {!remediationLoading && !remediationError &&
+          remediation?.generatedAt &&
+          remediation.atRisk.length > 0 && (
+            <>
+              <div className="stats-grid compact-stats">
+                <StatCard
+                  icon={<AlertTriangle />}
+                  label="At-risk findings"
+                  value={remediation.atRisk.length}
+                  note="Identified by analysis"
+                />
+                <StatCard
+                  icon={<ShieldAlert />}
+                  label="High risk"
+                  value={remediation.atRisk.filter(r => r.riskLevel === "HIGH").length}
+                  note="Requires attention"
+                />
+                <StatCard
+                  icon={<Clock3 />}
+                  label="Medium risk"
+                  value={remediation.atRisk.filter(r => r.riskLevel === "MEDIUM").length}
+                  note="Monitor closely"
+                />
+              </div>
+
+              <div className="finding-cards">
+                {remediation.atRisk.map((risk, index) => (
+                  <motion.section
+                    className="panel finding-card"
+                    key={`${risk.findingCode}-${risk.controlCode}`}
+                    initial={{ opacity: 0, y: 16 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ delay: index * 0.07 }}
+                  >
+                    <div className="finding-card-top">
+                      <span className="eyebrow">{risk.findingCode}</span>
+                      <SeverityPill value={risk.riskLevel} />
+                    </div>
+
+                    <h3>{risk.controlName || risk.controlCode}</h3>
+
+                    <p className="muted">{risk.reason}</p>
+
+                    <div className="finding-card-bottom">
+                      <span>Control: {risk.controlCode}</span>
+                      <StatusPill value={risk.evidenceStatus} />
+                    </div>
+
+                    <div className="control-category">
+                      Claimed status: {risk.claimedStatus}
+                    </div>
+
+                    <div className="control-category">
+                      Last verified: {risk.lastVerifiedAt
+                        ? new Date(risk.lastVerifiedAt).toLocaleDateString()
+                        : "Never verified"}
+                    </div>
+
+                    <div className="control-category">
+                      Months since verification: {risk.monthsSinceVerified ?? "Unknown"}
+                    </div>
+
+                    {risk.recurredAs && (
+                      <div className="control-category">
+                        Recurrence: {risk.recurredAs}
+                      </div>
+                    )}
+                  </motion.section>
+                ))}
+              </div>
+            </>
+          )}
+      </motion.div>
+    );
+  }
   function renderControls() {
     return (
       <motion.div variants={staggerContainer} initial="hidden" animate="visible">
@@ -632,7 +921,184 @@ function App() {
       </motion.div>
     );
   }
+    function renderReadiness() {
+    const highRiskCount = readiness?.controls.filter(
+      (control) => control.riskLevel === "HIGH"
+    ).length ?? 0;
 
+    const recurrenceCount = readiness?.controls.filter(
+      (control) => control.predictedRecurrence
+    ).length ?? 0;
+
+    return (
+      <motion.div variants={staggerContainer} initial="hidden" animate="visible">
+        <motion.div variants={fadeUp}>
+          <PageHeader
+            eyebrow="READINESS INTELLIGENCE"
+            title="Audit readiness"
+            description="Understand future audit exposure, evidence gaps, and controls that may need attention."
+          />
+        </motion.div>
+
+        <motion.section variants={fadeUp} className="panel">
+          <div className="toolbar">
+            <div>
+              <span className="eyebrow">TARGET YEAR</span>
+              <h3>Audit readiness · 2027</h3>
+              <p className="muted">
+                {readiness?.generatedAt
+                  ? `Generated ${new Date(readiness.generatedAt).toLocaleString()}`
+                  : "Readiness assessment"}
+              </p>
+            </div>
+            <button
+              className="icon-btn"
+              onClick={loadReadiness}
+              disabled={readinessLoading}
+              title="Refresh readiness"
+            >
+              <RefreshCw size={16} />
+              {readinessLoading ? "Refreshing..." : "Refresh"}
+            </button>
+          </div>
+        </motion.section>
+
+        {readinessLoading && (
+          <motion.section variants={fadeUp} className="panel">
+            <p>Generating your audit readiness assessment...</p>
+            <p className="muted">
+              The first assessment may take around 15 seconds.
+            </p>
+          </motion.section>
+        )}
+
+        {!readinessLoading && readinessError && (
+          <motion.section variants={fadeUp} className="panel">
+            <h3>Unable to load audit readiness</h3>
+            <p className="muted">{readinessError}</p>
+            <button className="icon-btn" onClick={loadReadiness}>
+              <RefreshCw size={16} /> Try again
+            </button>
+          </motion.section>
+        )}
+
+        {!readinessLoading && !readinessError && readiness?.generatedAt === null && (
+          <motion.section variants={fadeUp} className="panel">
+            <h3>Readiness assessment unavailable</h3>
+            <p className="muted">
+              The AI service could not generate a readiness assessment.
+              This does not mean your controls are audit-ready.
+            </p>
+          </motion.section>
+        )}
+
+        {!readinessLoading &&
+          !readinessError &&
+          readiness !== null &&
+          readiness.generatedAt !== null &&
+          readiness.controls.length === 0 && (
+            <motion.section variants={fadeUp} className="panel">
+              <h3>No readiness signals returned</h3>
+              <p className="muted">
+                The assessment completed, but no control-level readiness
+                signals were returned for {readiness.targetYear}.
+              </p>
+            </motion.section>
+          )}
+
+        {!readinessLoading &&
+          !readinessError &&
+          readiness !== null &&
+          readiness.generatedAt !== null &&
+          readiness.controls.length > 0 && (
+            <>
+              <motion.section variants={fadeUp} className="panel">
+                <span className="eyebrow">READINESS SUMMARY</span>
+                <p>{readiness.summary}</p>
+              </motion.section>
+
+              <motion.div variants={fadeUp} className="stats-grid compact-stats">
+                <StatCard
+                  icon={<ShieldCheck />}
+                  label="Controls assessed"
+                  value={readiness.controls.length}
+                  note="Included in this assessment"
+                />
+                <StatCard
+                  icon={<AlertTriangle />}
+                  label="High risk"
+                  value={highRiskCount}
+                  note="Require attention"
+                />
+                <StatCard
+                  icon={<RefreshCw />}
+                  label="Predicted recurrence"
+                  value={recurrenceCount}
+                  note="Potential recurring findings"
+                />
+              </motion.div>
+
+              <motion.div variants={fadeUp}>
+                <h3>Control readiness signals</h3>
+                <div className="finding-cards">
+                  {readiness.controls.map((control) => (
+                    <motion.section
+                      className="panel finding-card"
+                      key={control.controlCode}
+                    >
+                      <div className="control-top">
+                        <span className="eyebrow">{control.controlCode}</span>
+                        <SeverityPill value={control.riskLevel} />
+                      </div>
+
+                      <h3>{control.controlName || control.controlCode}</h3>
+
+                      <div className="control-category">
+                        <strong>Assessment</strong>
+                        <p>{control.rationale}</p>
+                      </div>
+
+                      <div className="control-category">
+                        <strong>Evidence gap</strong>
+                        <p>{control.evidenceGap}</p>
+                      </div>
+
+                      <div className="control-category">
+                        <strong>Predicted recurrence</strong>
+                        <StatusPill
+                          value={control.predictedRecurrence ? "YES" : "NO"}
+                        />
+                      </div>
+                    </motion.section>
+                  ))}
+                </div>
+              </motion.div>
+
+              <motion.section variants={fadeUp} className="panel">
+                <span className="eyebrow">ASSESSMENT PROVENANCE</span>
+                <h3>Based on memory records</h3>
+                <p className="muted">
+                  Evidence and context used to generate this assessment.
+                </p>
+
+                {readiness.basedOn.length === 0 ? (
+                  <p className="muted">No source memory records were returned.</p>
+                ) : (
+                  <div className="memory-chips">
+                    {readiness.basedOn.map((memory) => (
+                      <div className="memory-chip" key={memory.id}>
+                        <strong>{memory.sourceDocument || memory.type || "Memory record"}</strong>
+                        <p>{memory.text}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </motion.section>
+            </>
+          )}
+      </motion.div>
+    );
+  }
   function renderAssistant() {
     return (
       <motion.div variants={staggerContainer} initial="hidden" animate="visible">
@@ -706,52 +1172,113 @@ function App() {
     return (
       <motion.div variants={staggerContainer} initial="hidden" animate="visible">
         <motion.div variants={fadeUp}>
-          <PageHeader eyebrow="CONTINUOUS LEARNING" title="Risk memory" description="Explore the contextual knowledge retained from previous risk analysis." />
+          <PageHeader
+            eyebrow="CONTINUOUS LEARNING"
+            title="Risk memory"
+            description="Explore the evolving mental model built from your audit documents and previous risk analysis."
+          />
         </motion.div>
-        <motion.section variants={fadeUp} className="panel memory-intro">
-          <div className="memory-symbol"><Brain size={26} /></div>
-          <div>
-            <h2>Context that compounds</h2>
-            <p className="muted">Risk memory helps preserve useful context across reviews, so recurring patterns and previous decisions can inform future analysis.</p>
+
+        <motion.section variants={fadeUp} className="panel">
+          <div className="toolbar">
+            <div>
+              <span className="eyebrow">MENTAL MODEL</span>
+              <h2>{mentalModel?.name || "RiskFix mental model"}</h2>
+              <p className="muted">
+                {mentalModel?.sourceQuery || "Your retained audit context"}
+              </p>
+            </div>
+
+            <button
+              className="icon-btn"
+              onClick={handleMentalModelRefresh}
+              disabled={modelRefreshLoading || mentalModelLoading}
+            >
+              <RefreshCw size={16} />
+              {modelRefreshLoading ? "Refreshing..." : "Refresh model"}
+            </button>
           </div>
+
+          {mentalModel && (
+            <div className="control-top">
+              <StatusPill value={mentalModel.isStale ? "STALE" : "FRESH"} />
+              <span className="muted">
+                Last refreshed:{" "}
+                {mentalModel.lastRefreshedAt
+                  ? new Date(mentalModel.lastRefreshedAt).toLocaleString()
+                  : "Not available"}
+              </span>
+            </div>
+          )}
+
+          {modelRefreshMessage && (
+            <p className="muted">{modelRefreshMessage}</p>
+          )}
+
+          {mentalModelLoading && (
+            <p className="muted">Loading your mental model...</p>
+          )}
+
+          {mentalModelError && (
+            <div className="control-category">
+              <p>{mentalModelError}</p>
+              <button className="icon-btn" onClick={loadMentalModel}>
+                <RefreshCw size={15} /> Retry
+              </button>
+            </div>
+          )}
+
+          {!mentalModelLoading && !mentalModelError && mentalModel && (
+            <div className="mental-model-content">
+              <ReactMarkdown>{mentalModel.content}</ReactMarkdown>
+            </div>
+          )}
+
+          {!mentalModelLoading && !mentalModelError && !mentalModel && (
+            <EmptyState text="No mental model is available yet." />
+          )}
         </motion.section>
-        <motion.div variants={fadeUp} className="stats-grid compact-stats">
-          <StatCard icon={<Database />} label="Memory records" value={memoryItems.length} note="Available records" />
-          <StatCard icon={<TrendingUp />} label="Risk findings" value={findings.length} note="Current workspace" />
-          <StatCard icon={<FileSearch />} label="Evidence files" value={documents.length} note="Current documents" />
-        </motion.div>
+
         <motion.section variants={fadeUp} className="panel">
           <div className="panel-heading">
-            <div><div className="eyebrow">RECENT CONTEXT</div><h2>Recent memory records</h2></div>
-            <Database size={19} />
+            <div>
+              <span className="eyebrow">MODEL HISTORY</span>
+              <h2>Historical snapshots</h2>
+              <p className="muted">
+                snapshots captured when each document was uploaded
+              </p>
+            </div>
+            <Clock3 size={19} />
           </div>
-          {memoryItems.length > 0 ? (
+
+          {mentalModelTimeline.length > 0 ? (
             <div className="memory-list">
-              {memoryItems.map((item, index) => (
+              {mentalModelTimeline.map((snapshot, index) => (
                 <motion.div
                   className="memory-item"
-                  key={item.id}
+                  key={snapshot.snapshotId}
                   initial={{ opacity: 0, x: -8 }}
                   animate={{ opacity: 1, x: 0 }}
                   transition={{ delay: index * 0.05 }}
                 >
                   <div className="memory-dot" />
                   <div className="memory-item-body">
-                    <strong>{item.text}</strong>
-                    <p className="muted">{new Date(item.createdAt).toLocaleDateString()}</p>
-                    {item.tags && item.tags.length > 0 && (
-                      <div className="memory-tags">
-                        {item.tags.map(tag => (
-                          <span key={tag} className="memory-tag">{tag}</span>
-                        ))}
+                    <strong>{snapshot.afterDocument}</strong>
+                    <p className="muted">
+                      {new Date(snapshot.capturedAt).toLocaleString()}
+                    </p>
+                    <details>
+                      <summary>View snapshot</summary>
+                      <div className="mental-model-content">
+                        <ReactMarkdown>{snapshot.content}</ReactMarkdown>
                       </div>
-                    )}
+                    </details>
                   </div>
                 </motion.div>
               ))}
             </div>
           ) : (
-            <EmptyState text="No memory records are available yet. Records will appear here when the backend provides them." />
+            <EmptyState text="No historical snapshots are available yet." />
           )}
         </motion.section>
       </motion.div>
@@ -854,12 +1381,14 @@ function App() {
               {page === "overview"  && renderOverview()}
               {page === "documents" && renderDocuments()}
               {page === "findings"  && renderFindings()}
+              {page === "remediation" && renderRemediation()}
               {page === "controls"  && renderControls()}
-              {page === "assistant"  && renderAssistant()}
-{page === "comparison" && (
-  <ChatCompare />
-)}
-{page === "memory"     && renderMemory()}
+              {page === "readiness" && renderReadiness()}
+              {page === "assistant" && renderAssistant()}
+              {page === "comparison" && (
+                <ChatCompare />
+              )}
+              {page === "memory"     && renderMemory()}
             </motion.div>
           </AnimatePresence>
         </div>
