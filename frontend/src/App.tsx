@@ -254,12 +254,8 @@ const [dataMode, setDataMode] = useState<"loading" | "api" | "demo">("loading");
   }, [refetchData]);
 
   useEffect(() => {
-  refetchData();
-}, [refetchData]);
-  useEffect(() => {
     if (page === "overview") setOverviewLoaded(true);
   }, [page]);
-
   useEffect(() => {
     window.scrollTo({ top: 0 });
   }, [mode]);
