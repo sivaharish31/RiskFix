@@ -6,6 +6,25 @@ type MemoryChipProps = {
   memory: MemoryItem;
 };
 
+/**
+ * A readable label for a memory, built from its own tags, so the chip says what the memory is
+ * about (for example "FIND-001 · AC-01 · 2025 · remediation") instead of showing an opaque UUID.
+ * Falls back to the source document, then to a short id.
+ */
+function chipLabel(memory: MemoryItem): string {
+  const tagValue = (prefix: string) =>
+    memory.tags?.find(tag => tag.startsWith(prefix))?.slice(prefix.length);
+  const parts = [
+    tagValue("finding:"),
+    tagValue("control:"),
+    tagValue("year:"),
+    tagValue("kind:"),
+  ].filter((part): part is string => Boolean(part));
+  if (parts.length > 0) return parts.join(" · ");
+  if (memory.sourceDocument) return memory.sourceDocument;
+  return memory.id.slice(0, 8);
+}
+
 export function MemoryChip({ memory }: MemoryChipProps) {
   const [open, setOpen] = useState(false);
   const chipRef = useRef<HTMLButtonElement>(null);
@@ -27,6 +46,7 @@ export function MemoryChip({ memory }: MemoryChipProps) {
     return () => document.removeEventListener("keydown", handleKeyDown);
   }, [open]);
 
+  const label = chipLabel(memory);
   const formattedDate = memory.createdAt
     ? new Date(memory.createdAt).toLocaleString()
     : "Date unavailable";
@@ -41,7 +61,7 @@ export function MemoryChip({ memory }: MemoryChipProps) {
         aria-expanded={open}
         aria-label={`View memory ${memory.id}`}
       >
-        {memory.id}
+        {label}
       </button>
 
       {open && (
@@ -51,7 +71,7 @@ export function MemoryChip({ memory }: MemoryChipProps) {
           aria-label={`Memory details: ${memory.id}`}
         >
           <div className="memory-chip-header">
-            <strong>{memory.id}</strong>
+            <strong>{label}</strong>
             <button
               ref={closeRef}
               type="button"
@@ -69,6 +89,10 @@ export function MemoryChip({ memory }: MemoryChipProps) {
           <p className="memory-chip-full-text">{memory.text}</p>
 
           <dl className="memory-chip-meta">
+            <div>
+              <dt>Memory id</dt>
+              <dd>{memory.id}</dd>
+            </div>
             <div>
               <dt>Created</dt>
               <dd>{formattedDate}</dd>
