@@ -190,9 +190,10 @@ function useCountUp(target: number, duration = 900, trigger = true) {
 function App() {
   const [page, setPage] = useState("overview");
   const [mobileNav, setMobileNav] = useState(false);
-  const [findings, setFindings] = useState<Finding[]>(demoFindings);
-  const [documents, setDocuments] = useState<DocumentItem[]>(demoDocuments);
-  const [controls, setControls] = useState<Control[]>(demoControls);
+  const [findings, setFindings] = useState<Finding[]>([]);
+const [documents, setDocuments] = useState<DocumentItem[]>([]);
+const [controls, setControls] = useState<Control[]>([]);
+const [dataMode, setDataMode] = useState<"loading" | "api" | "demo">("loading");
   const [messages, setMessages] = useState<Message[]>([
     {
       role: "assistant",
@@ -201,7 +202,6 @@ function App() {
   ]);
   const [question, setQuestion] = useState("");
   const [search, setSearch] = useState("");
-  const [connected, setConnected] = useState(false);
   const [loading, setLoading] = useState(false);
   const [notice, setNotice] = useState("");
   const [memoryItems, setMemoryItems] = useState<MemoryItem[]>([]);
@@ -219,52 +219,45 @@ function App() {
   }, [page]);
 
   /* Shared refetch — called on boot and after a successful upload */
-  const refetchData = useCallback(async () => {
+    const refetchData = useCallback(async () => {
     try {
-      const [f, d, c, m] = await Promise.all([
+      const responses = await Promise.all([
         fetch(`${API}/api/findings`),
         fetch(`${API}/api/documents`),
         fetch(`${API}/api/controls`),
         fetch(`${API}/api/memory/recent?limit=20`)
       ]);
-      if (f.ok) {
-        const data = await f.json();
-        setFindings(Array.isArray(data) ? data : data.findings ?? demoFindings);
+
+      if (responses.some(response => !response.ok)) {
+        throw new Error("One or more API requests failed");
       }
-      if (d.ok) {
-        const data = await d.json();
-        setDocuments(Array.isArray(data) ? data : data.documents ?? demoDocuments);
-      }
-      if (c.ok) {
-        const data = await c.json();
-        setControls(Array.isArray(data) ? data : data.controls ?? demoControls);
-      }
-      if (m.ok) {
-        const data = await m.json();
-        setMemoryItems(Array.isArray(data) ? data : data.memories ?? []);
-      }
+
+      const [f, d, c, m] = await Promise.all(
+        responses.map(response => response.json())
+      );
+
+      setFindings(Array.isArray(f) ? f : f.findings ?? []);
+      setDocuments(Array.isArray(d) ? d : d.documents ?? []);
+      setControls(Array.isArray(c) ? c : c.controls ?? []);
+      setMemoryItems(Array.isArray(m) ? m : m.memories ?? []);
+
+      setDataMode("api");
     } catch {
-      // Demo data remains available when the backend is offline.
+      setFindings(demoFindings);
+      setDocuments(demoDocuments);
+      setControls(demoControls);
+      setMemoryItems([]);
+      setDataMode("demo");
     }
   }, []);
 
   useEffect(() => {
-    async function initialLoad() {
-      try {
-        const health = await fetch(`${API}/api/health`);
-        setConnected(health.ok);
-      } catch {
-        setConnected(false);
-      }
-      await refetchData();
-    }
-    initialLoad();
+    refetchData();
   }, [refetchData]);
 
   useEffect(() => {
     if (page === "overview") setOverviewLoaded(true);
   }, [page]);
-
   useEffect(() => {
     window.scrollTo({ top: 0 });
   }, [mode]);
@@ -466,11 +459,23 @@ function App() {
                 <Activity size={19} />
               </div>
               <div className="connection-status">
-                <span className={`status-dot ${connected ? "online" : "offline"}`} />
-                <div>
-                  <strong>{connected ? "Backend connected" : "Demo mode active"}</strong>
-                  <p>{connected ? "API is responding." : "Showing sample workspace data."}</p>
-                </div>
+                <span className={`status-dot ${dataMode === "api" ? "online" : "offline"}`} />
+<div>
+  <strong>
+    {dataMode === "loading"
+      ? "Loading workspace..."
+      : dataMode === "api"
+        ? "Backend connected"
+        : "Demo mode active"}
+  </strong>
+  <p>
+    {dataMode === "loading"
+      ? "Fetching workspace data."
+      : dataMode === "api"
+        ? "Showing live workspace data."
+        : "Showing sample workspace data."}
+  </p>
+</div>
               </div>
               <div className="mini-metric">
                 <span>Risk controls</span>
@@ -643,7 +648,7 @@ function App() {
           <div className="chat-header">
             <div className="assistant-avatar"><Bot size={21} /></div>
             <div><strong>RiskFix Intelligence</strong><p className="muted">AI-powered audit assistant</p></div>
-            <span className={`status-dot ${connected ? "online" : "offline"}`} />
+            <span className={`status-dot ${dataMode === "api" ? "online" : "offline"}`} />
           </div>
           <div className="chat-messages">
             <AnimatePresence initial={false}>
@@ -836,7 +841,14 @@ function App() {
             <span className="breadcrumb">RiskFix <ChevronRight size={14} /> <strong>{navigation.find(n => n.id === page)?.label}</strong></span>
           </div>
           <div className="topbar-right">
-            <div className="system-indicator"><span className={`status-dot ${connected ? "online" : "offline"}`} />{connected ? "System connected" : "Demo environment"}</div>
+            <div className="system-indicator">
+  <span className={`status-dot ${dataMode === "api" ? "online" : "offline"}`} />
+  {dataMode === "loading"
+    ? "Loading workspace"
+    : dataMode === "api"
+      ? "System connected"
+      : "Demo environment"}
+</div>
             <button className="icon-btn" title="Refresh" onClick={() => window.location.reload()}><RefreshCw size={17} /></button>
             <div className="top-avatar">RF</div>
           </div>
