@@ -1,248 +1,263 @@
-# My Hindsight agent remembered every finding, but not when
+# I Built an AI Compliance Agent That Remembers Last Year's Audit
 
-The agent could recall every audit finding we had ever given it. Ask it about privileged
-access and it would quote the exact wording from a 2024 report. Then I asked it which
-controls had failed *more than once*, and it had nothing — not a wrong answer, an empty
-one. The memories were all there. They just all claimed to have happened that afternoon.
+Ask an assistant whether last year's access-control problems were fixed and it will answer fluently about whatever you pasted into the window. It has no idea there was a last year. In compliance that is the failure that matters, because the dangerous question is never "what does this report say?" but "have we been here before?"
 
-That bug cost me an hour and changed how I think about agent memory. Recall is the easy
-half. Giving a memory a position in time is what turns a pile of recalled text into
-something an agent can reason over.
+We built [RiskFix](https://github.com/sivaharish31/RiskFix) to answer the second question, with memory in [Hindsight](https://github.com/vectorize-io/hindsight) rather than in a prompt. Our first version failed more quietly than forgetting. The agent could recall every finding we had ever given it, but not when it happened: every 2024 memory claimed to have happened that afternoon. Fixing that took one argument, and it changed how we think about agent memory.
 
-## What the system does
+Everything below was checked against the repository, and limitations are stated plainly. The data is synthetic: a fictional company, Nexora Technologies, and five invented documents covering 2024 to 2027, each headed "DEMO DATA - FICTIONAL ORGANISATION". There are no customers and no real audits.
 
-RiskFix is a compliance and audit agent. You hand it audit reports, remediation logs and
-policy documents; it reads them, remembers what it found, and answers questions about the
-organisation's compliance posture using everything it has seen before.
+## The problem
 
-The part that makes it useful is not the chat box. It is that the agent's answer to
-"did we have problems with access control?" is different in year three than it was in
-year one, because it is reasoning over three years of accumulated findings rather than
-over whichever document you happened to upload last.
+Audit findings repeat, and the most important fact usually sits in the gap between documents. A remediation report says a backup-testing procedure was rewritten and a test was run, but no one has seen the test log. Our demo stages the aftermath: backup restoration (control BR-04) is raised as FIND-002 in 2024, recorded in 2025 as in progress with its evidence pending verification, and fails again as FIND-007 in 2026. A 2027 retest then verifies it.
 
-It hangs together in three pieces:
+## Architecture
 
-- **A React dashboard** for documents, findings, controls, chat and a memory view.
-- **A Spring Boot service** on MySQL that owns documents, extracted findings, controls
-  and evidence — the structured, current, verified state of the world.
-- **A Python memory service** that talks to [Hindsight, the agent memory system built by
-  Vectorize](https://github.com/vectorize-io/hindsight), and to Gemini for extraction and
-  answer synthesis.
+Three services. A React and TypeScript frontend. A Spring Boot (Java 21) backend that owns documents, findings, controls and evidence. A Python FastAPI service that does all the Gemini and Hindsight work. The browser talks only to the backend, so no API key reaches the frontend. Gemini (`gemini-2.5-flash` by default) extracts and writes; [Hindsight](https://hindsight.vectorize.io/) remembers.
 
-That third service exists as a separate process for an unglamorous reason: Hindsight ships
-SDKs for Python, TypeScript and Go, and the rest of our stack is Java. Rather than
-hand-roll a Java client against the REST API and own that maintenance forever, I put the
-memory layer behind an HTTP boundary and let each side use the tools it actually has. It
-turned out to be the best architectural accident of the project — the Java service and the
-memory service share no source files at all, so they can be developed and deployed
-independently.
+![RiskFix system architecture showing React, Spring Boot, Python FastAPI AI service, Gemini 2.5 Flash, and Hindsight Cloud](riskfix-architecture.png)
 
-The split that matters most is the one between MySQL and Hindsight. MySQL holds what is
-*currently true and verified*. Hindsight holds what the organisation has *experienced over
-time*. A compliance agent that conflates those two will confidently tell you a control is
-fine because somebody once wrote down that they fixed it.
+The memory layer is a separate process because Hindsight documents Python, TypeScript and Go clients but no Java one, and we preferred the official SDK to a hand-rolled REST client.
 
-Everything in this post runs on demo data: a fictional company, Nexora Technologies, and
-three fictional documents (a 2024 audit, a 2025 remediation report and a 2026 audit). The demo
-ran locally on an embedded H2 database; MySQL is the default datasource and was verified
-separately. Nothing here is real audit evidence.
+The relational store is deliberately not the memory. It holds current state; Hindsight holds history. MySQL is the default datasource and its schema migration and startup validation were verified against MySQL 8.4. The demo itself ran on a file-backed H2 profile.
 
-## The part that broke: memory without time
+Spring Boot communicates with the Python AI and memory service over typed HTTP calls in `backend/src/main/java/com/riskfix/client/AiMemoryClient.java`:
 
-Here is the pipeline. A document comes in, Gemini extracts structured findings, controls
-and evidence, the backend validates and persists them, and then each item is written into
-Hindsight as a self-contained sentence with tags.
+```java
+    public Optional<AiRetainResponse> retain(AiRetainRequest request) {
+        try {
+            AiRetainResponse response = aiRestClient.post()
+                    .uri("/retain")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(request)
+                    .retrieve()
+                    .body(AiRetainResponse.class);
+            return Optional.ofNullable(response);
+        } catch (Exception e) {
+            log.warn("AI service /retain call failed: {}", e.getMessage());
+            return Optional.empty();
+        }
+    }
 
-The tags are not decoration. In Hindsight they scope what recall can see, so the tag
-scheme is effectively the query interface:
-
-```python
-def build_tags(*, finding_code=None, control_code=None, audit_year=None, kind=None):
-    """`kind` is our own classification: finding | remediation | evidence | policy.
-    It is ours, not Hindsight's — Hindsight derives its own fact type."""
-    tags = [settings.demo_tag]
-    if finding_code:  tags.append(f"finding:{finding_code}")
-    if control_code:  tags.append(f"control:{control_code}")
-    if audit_year:    tags.append(f"year:{audit_year}")
-    if kind:          tags.append(f"kind:{kind}")
-    return tags
+    public Optional<AiAnswerResponse> answer(AiAnswerRequest request) {
+        try {
+            AiAnswerResponse response = aiRestClient.post()
+                    .uri("/answer")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(request)
+                    .retrieve()
+                    .body(AiAnswerResponse.class);
+            return Optional.ofNullable(response);
+        } catch (Exception e) {
+            log.warn("AI service /answer call failed: {}", e.getMessage());
+            return Optional.empty();
+        }
+    }
 ```
 
-This worked immediately. Retain, then recall, and the agent could pull the right finding
-for the right control. I was pleased with myself for about twenty minutes.
+## Ingestion
 
-Then I asked it to find controls that had failed in more than one audit cycle, and got
-nothing back. Not an error — an empty list. I went looking at the bank and every memory,
-including ones extracted from a 2024 report, carried the same creation date: today.
+A PDF or DOCX upload is parsed by PDFBox or Apache POI; other types are rejected. The backend calls the AI service's `/extract`, where Gemini is told to return JSON containing only what the document states, with null for anything it does not. Each item is validated individually and malformed ones are dropped. Text under 200 characters is refused (usually a scanned image; we do not do OCR).
 
-Of course they did. I had never told Hindsight *when* any of this happened. It had
-faithfully recorded the moment I called `retain`, which is the correct default and exactly
-the wrong thing for a corpus of historical documents. Every year of audit history had
-collapsed into a single instant.
+The backend validates again, upserts findings by code (an older document never rolls back a newer status), and calls `/retain`. If the AI service is down at extraction, the upload still returns, marked `UPLOADED` with zero findings.
 
-The fix is one keyword argument, and the comment I left on it is the thing I would most
-want to tell past me:
+## Retaining, and the bug that was about time
+
+This is from `ai-memory/app/ingestion.py`:
 
 ```python
-if timestamp is not None:
-    # Without this Hindsight stamps the memory with today's date, which makes
-    # every 2024 finding look like it happened during the demo. Audit year is
-    # the whole point of recurring-finding detection.
-    kwargs["timestamp"] = timestamp
+    for finding in request.findings:
+        memory_id = retain_memory(
+            content=_finding_sentence(finding),
+            tags=build_tags(
+                finding_code=finding.code,
+                control_code=finding.controlCode,
+                audit_year=finding.auditYear,
+                kind="remediation" if finding.status and finding.status.value in {"REMEDIATED", "VERIFIED"} else "finding",
+            ),
+            metadata={
+                "severity": finding.severity.value if finding.severity else "",
+                "status": finding.status.value if finding.status else "",
+                "auditYear": str(finding.auditYear or ""),
+                "sourceFilename": request.filename,
+                "backendDocumentId": str(request.documentId),
+                "findingCode": finding.code,
+            },
+            document_id=f"{doc_ref}:finding:{finding.code}",
+            context=f"Audit finding extracted from {request.filename}",
+            timestamp=_audit_period_end(finding.auditYear),
+        )
 ```
 
-Upstream of that, each finding is stamped at the close of its own audit year rather than
-at ingestion time:
+Each finding becomes one self-contained sentence ("In the 2024 Nexora Technologies audit, FIND-002 found: ..."), and the tags carry the structure. Tags are not decoration: in Hindsight they scope what recall can see, so the tag scheme is effectively the query interface. Three decisions cost us real time:
+
+- **Timestamp.** Without it Hindsight stamps today's date, the right default and exactly wrong for historical documents. Every year of history collapsed into one instant, and asking which controls had failed more than once returned an empty list. We now stamp each finding at the end of its audit year.
+- **`document_id` is the filename, not the backend's upload id.** Hindsight upserts on `document_id`. Keyed on the upload id, the same file stored twice, and a code comment records the bank growing from 133 to 151 memories over one afternoon of re-seeds.
+- **Status goes in a tag.** Hindsight rewrites retained text into its own facts and can drop a word like "verified", but it copies tags onto every fact it derives.
+
+## Recalling
+
+Under the hood, `recall_memories()` in `ai-memory/app/memory.py` scopes every retrieval by tags and deduplicates near-identical facts before returning them:
 
 ```python
-def _audit_period_end(audit_year: int | None) -> datetime | None:
-    """Timestamp a finding at the close of its audit year."""
-    if not audit_year or audit_year < 1990 or audit_year > 2100:
-        return None
-    return datetime(audit_year, 12, 31, tzinfo=timezone.utc)
+def recall_memories(
+    *,
+    query: str,
+    tags: list[str] | None = None,
+    tags_match: str = "any",
+    types: list[str] | None = None,
+    budget: str = "mid",
+    max_tokens: int = 4096,
+) -> list[MemoryItem]:
+    client = get_client()
+    if client is None:
+        return []
+
+    kwargs: dict[str, Any] = {
+        "bank_id": settings.hindsight_bank_id,
+        "query": query,
+        "budget": budget,
+        "max_tokens": max_tokens,
+    }
+    if tags:
+        kwargs["tags"] = tags
+        kwargs["tags_match"] = tags_match
+    if types:
+        kwargs["types"] = types
+
+    try:
+        response = client.recall(**kwargs)
+    except Exception as exc:  # noqa: BLE001
+        log.error(
+            "Hindsight recall failed for query=%r: %s", query[:80], describe_api_error(exc)
+        )
+        return []
+
+    results = getattr(response, "results", None) or []
+    items = [_recall_result_to_item(result) for result in results]
+    found = [item for item in items if item.text]
+    return dedupe_memories(found)
 ```
 
-Re-ingest, and the bank goes from one undifferentiated blob to memories distributed across
-2024, 2025 and 2026 — some carrying exact dates lifted from the documents themselves.
-Temporal recall starts working. Cross-year reasoning becomes possible. One argument.
-
-## Recurrence is not repetition
-
-With time in place I could finally look for controls that keep failing. My first rule was
-the obvious one: a control is recurring if it has findings in two or more distinct audit
-years.
-
-That flagged everything. The reason is boring and important — a remediation report
-*restates last year's finding code* while describing the fix. So a control that failed once
-and was then properly remediated looks, to a naive year-counting rule, exactly like a
-control that failed twice.
-
-The rule that actually works needs a second condition:
+From `ai-memory/app/answering.py`:
 
 ```python
-def detect_recurring_findings(min_years: int = 2) -> RecurringResponse:
-    """Find controls that failed again, not controls being tracked.
-
-    Two conditions, both required:
-      * findings in `min_years` or more distinct audit years, AND
-      * two or more distinct finding codes.
-
-    A genuinely recurring control has a NEW identifier raised against it in a later
-    cycle — BR-04 failing as FIND-002 in 2024 and again as FIND-007 in 2026 is a
-    pattern; FIND-001 being followed up in 2025 is not.
-    """
+    if request.useMemory:
+        # Scope the recall to our demo tag so unrelated banks cannot bleed in.
+        memories = recall_memories(
+            query=request.question,
+            tags=[settings.demo_tag],
+            tags_match="any",
+            budget="mid",
+        )
+    else:
+        # Not an empty recall -- no recall at all. Nothing is sent to Hindsight,
+        # which is what makes this an honest "before" rather than a filtered view.
+        memories = []
+        log.info("useMemory=false; skipping recall for: %.60s", request.question)
 ```
 
-Across three audit cycles the system now surfaces three genuinely recurring controls, with
-severity trajectories read out of the memory text: data retention drifting MEDIUM → HIGH,
-backup restoration escalating HIGH → CRITICAL, and privileged access actually improving,
-HIGH → LOW. That last one matters as much as the failures. An agent that only reports
-deterioration is a smoke alarm, not an analyst.
+The prompt keeps three blocks apart: remembered history, the current verified state from the database, and the question. Gemini must distinguish a historical finding, a remediation recorded as done, and evidence independently verified as current, and use only facts in the blocks. `usedMemory` is true only if something was actually recalled.
 
-## Keeping remembered history apart from verified fact
+## With and without memory
 
-The other thing I would not design differently: the answer prompt keeps two context blocks
-physically separate, and says so out loud.
+`/api/chat/compare` in `backend/src/main/java/com/riskfix/controller/ChatController.java` asks the same question twice, once with memory and once without; the second call does no recall at all:
+
+```java
+    @PostMapping("/chat/compare")
+    public ChatCompareResponseDto compare(@RequestBody @Valid ChatRequest request) {
+        List<FindingDto> findings = findingService.getAllFindings();
+        List<ControlDto> controls = controlService.getAllControls();
+        AiAnswerRecords records = new AiAnswerRecords(findings, controls);
+
+        long start1 = System.currentTimeMillis();
+        Optional<AiAnswerResponse> withMemOpt = aiMemoryClient.answer(
+                new AiAnswerRequest(request.question(), records, true));
+        long latency1 = System.currentTimeMillis() - start1;
+        if (withMemOpt.isEmpty()) {
+            throw new AiServiceException("AI service unavailable for comparison", null);
+        }
+
+        long start2 = System.currentTimeMillis();
+        Optional<AiAnswerResponse> noMemOpt = aiMemoryClient.answer(
+                new AiAnswerRequest(request.question(), records, false));
+        long latency2 = System.currentTimeMillis() - start2;
+        if (noMemOpt.isEmpty()) {
+            throw new AiServiceException("AI service unavailable for comparison", null);
+        }
+
+        return new ChatCompareResponseDto(
+                request.question(),
+                toResponseDto(withMemOpt.get(), latency1),
+                toResponseDto(noMemOpt.get(), latency2));
+    }
+```
+
+Both are real Gemini calls, and the no-memory prompt is not weakened, because a comparison against a deliberately bad baseline proves nothing. Without memory, current records still name FIND-001 and FIND-009, but miss the 2024 problem and the 2025 independent verification. With Hindsight, eight recalled memories answer the plain-English question across years with no hand-written joins. We have not benchmarked answer quality; it is a side-by-side a reader can evaluate for themselves.
+
+![Side-by-side comparison answering the same access-control question with Memory OFF (0 memories used) versus Memory ON (8 memories used)](screenshots/07-compare-responses.png)
+
+## Source traceability
+
+An answer returns the memories it used (the prompt sees up to 40 by default, the UI shows 8) and source chips built only from finding and control codes present in the tags of recalled memories, so a chip always points at something retrieved. The limit: we instruct Gemini to cite codes but nothing verifies the prose, so chips show what was retrieved, not proof that a sentence used it.
+
+![AI Assistant answer showing 8 retrieved historical audit memories rendered as clickable source chips](screenshots/06-assistant-memory-answer.png)
+
+## Rules, not model guesses
+
+Recurrence detection is deterministic: a control needs findings in at least two distinct audit years and at least two distinct finding codes. The second condition exists because a remediation report restates the same code, so years alone would flag every tracked finding.
+
+On our demo bank, built from the 2024, 2025 and 2026 documents, three controls recur. Data retention drifts from MEDIUM to HIGH, backup restoration escalates from HIGH to CRITICAL, and privileged access improves from HIGH to LOW. That last one matters as much as the failures: an agent that only reports deterioration is a smoke alarm, not an analyst.
+
+Remediation risk uses no model at all. From `ai-memory/app/risk.py`:
 
 ```python
---- REMEMBERED HISTORY (recalled from previous audits) ---
-{memories}
---- CURRENT VERIFIED STATE (from the compliance database) ---
-{records}
+        # The scoring table. Nothing below is inferred by a model.
+        if status is None:
+            level = RiskLevel.HIGH
+        elif status in _UNSUPPORTED:
+            level = RiskLevel.HIGH
+        elif months is not None and months > stale_after_months:
+            level = RiskLevel.MEDIUM
+        elif recurred_as:
+            level = RiskLevel.MEDIUM
+        else:
+            # Verified, current, and the control has not failed again. Nothing
+            # to distrust, so it is not listed at all.
+            continue
 ```
 
-With rules that forbid blurring them: distinguish a historical finding from a remediation
-that was *recorded* as done from evidence that has been *independently verified*; if a
-remediation is recorded but its evidence is unverified, say so explicitly; never invent a
-finding, date or citation.
+On that bank it rates backup restoration and data retention HIGH, because remediation was recorded but the evidence was never verified, and privileged access MEDIUM: verified 14 months ago, then failed again as FIND-009. Evidence state per control resolves by latest audit year, worst case within a year, so a later verified retest can clear an earlier "missing".
 
-Ask the finished system whether there were past access-control problems and it answers
-from both halves at once — that the 2024 finding exists, that it is remediated, that the
-control's evidence is verified, *and* that a later related finding is still open. The last
-clause is the one that only exists because of memory: that finding is not in the records
-block at all. It came back from recall.
+## What went wrong
 
-## Claimed is not verified
+**An outage read as "nothing at risk".** Our first version turned a Hindsight failure into an empty list. In `ai-memory/app/patterns.py` it now raises instead:
 
-The most useful thing the memory made visible is a gap that no single document shows.
+```python
+    except Exception:  # noqa: BLE001
+        log.exception("list_memories failed for tag %s", tag)
+        raise MemoryUnavailableError(f"Hindsight list_memories failed for {tag}") from None
+```
 
-In the 2025 remediation report, the backup restoration finding (FIND-002) reads as progress:
-the testing procedure was rewritten and approved in March 2025. But the same report says the
-first restoration test under that procedure had never been evidenced to internal audit, and the
-test log was never provided. The remediation was *claimed*. It was never *verified*. In 2026
-the same control failed again as a new finding, FIND-007, and its severity was raised from HIGH
-to CRITICAL because it was a repeat.
+The service maps that to a 503.
 
-Read in isolation, the 2025 report is reassuring. Read alongside the other two, it is a
-warning that arrived a year early. So the remediation-risk screen scores exactly that
-situation: a finding that carries a remediation, whose supporting evidence is missing or
-pending, or whose last verification has gone stale.
+**A threading bug that serial tests cannot see.** The Hindsight Python client is async underneath, and calls from different worker threads failed with "Timeout context manager should be used inside a task". We now run every call on one dedicated event-loop thread, and 24 concurrent requests against the live bank all returned the same result.
 
-The score is not asked of a model. It is computed from the retained memories and the evidence
-state by a fixed table, and the one-sentence reason shown beside each score is assembled from
-those same facts with no model call, so there is nothing to invent. A compliance tool that
-publishes a prediction because a model was told to make one is a liability. The same rule
-sets a floor under the readiness briefing: the briefing is written with Hindsight's `reflect`,
-and `reflect` can rate a control worse than the deterministic score but never better, because it
-is not stable from one run to the next.
+**Silent forgetting.** If every retain fails, the upload still returns 200. We now log an explicit "MEMORY LOSS" error.
 
-## Memory on, memory off
+## Limitations
 
-Claims about memory are easy to make and hard to see, so the product shows it. The compare
-screen asks the same question twice: once with recall, once without. The backend calls the AI
-service twice with the same question and the same current records, and only the memory flag
-differs, so the comparison cannot be unfair by accident. The memory-off side answers from the
-current records alone, under the same prompt rules. What changes on screen is the memory
-itself: no recalled memories on one side, and on the other the cited memories rendered as
-chips, each one opening its full text, date, type and source document. Showing the exact
-memories an answer used is what turns "the agent remembers" from a claim into something an
-auditor can check.
+- Synthetic data only. No real deployment, no authentication, and we make no production-readiness claim.
+- Hindsight cannot delete memories and the bank is cumulative, so resets need care.
+- The backend keeps the first row it sees for a control code. Later documents change the memory, not that row.
+- Extraction is an LLM: we validate shape, not truth.
+- If recall fails during chat, the answer silently degrades to database-only, flagged only by `usedMemory: false`.
+- Retain and recall were exercised against live Hindsight, not in automated CI.
 
-## How Hindsight is used
+The second part covers evidence decay and the audit-readiness briefing built with Hindsight's `reflect`. For background, see Vectorize's [overview of agent memory](https://vectorize.io/what-is-agent-memory).
 
-Four operations carry the product, and each earns its place:
+## Links
 
-- **retain** writes every finding, remediation action and evidence observation as its own
-  memory, scoped by tags and stamped with the date it actually happened.
-- **recall** answers questions, scoped by those tags, then deduplicated.
-- **reflect** synthesises across the whole bank for the audit-readiness briefing, with each
-  claim traceable to the memories it is based on.
-- **mental model** keeps a self-updating narrative of the organisation's compliance posture.
-  Left alone, it separated claimed remediation from verified remediation without being told to.
-
-The bank is also configured for the job: skeptical and literal, because a remediation *recorded
-as done* is not evidence that it was *independently verified*. The full breakdown, with the tags
-and the measured numbers, is in the
-[README](https://github.com/sivaharish31/RiskFix#how-hindsight-memory-is-used).
-
-## What I would tell someone starting this
-
-**Pass a timestamp on every retain.** If your memories describe things that happened
-before now, the ingestion time is not the event time, and nothing temporal will work until
-you separate them. This is the single highest-leverage line in the codebase.
-
-**Deduplicate before you render.** Hindsight often stores one fact more than once — as a
-world fact and as an observation — and appends structured context to the text. Sixteen
-retained items became sixty-two memories, and a single recall came back with seventy-three
-results. The model copes fine with breadth; a human staring at a memory panel does not. I
-show the top eight deduplicated and pass up to forty to the model.
-
-**Design your tags as a query language**, because that is what they are. Tags scope
-visibility on recall, so `control:BR-04` and `year:2026` are not metadata — they are the
-only reason cross-year analysis is a lookup instead of a full scan. More on the general
-shape of this in [Vectorize's primer on agent memory](https://vectorize.io/what-is-agent-memory)
-and the [Hindsight documentation](https://hindsight.vectorize.io/).
-
-**Let the memory layer be its own service.** Mine runs as a Python process behind HTTP
-because the SDK I wanted was not available in the language the rest of the stack uses.
-That constraint produced a cleaner boundary than I would have drawn on purpose.
-
-**Recurrence needs an identity rule, not just a count.** Two occurrences of the same
-identifier is a follow-up. Two different identifiers against the same control is a pattern.
-Getting that distinction wrong produces an agent that cries wolf about every item it is
-tracking.
-
-The memory was never the hard part. Hindsight made retain and recall close to trivial.
-The hard part was everything I had to decide *about* those memories: when they happened,
-which ones are the same fact wearing two hats, and which ones the agent is allowed to
-present as verified truth rather than as something it merely remembers.
+- **RiskFix GitHub:** [https://github.com/sivaharish31/RiskFix](https://github.com/sivaharish31/RiskFix)
+- **Hindsight GitHub:** [https://github.com/vectorize-io/hindsight](https://github.com/vectorize-io/hindsight)
+- **Hindsight Documentation:** [https://hindsight.vectorize.io/](https://hindsight.vectorize.io/)
+- **Vectorize Agent Memory:** [https://vectorize.io/what-is-agent-memory](https://vectorize.io/what-is-agent-memory)
