@@ -2,13 +2,15 @@
 import { useEffect, useRef, useState, useCallback, type FormEvent } from "react";
 import { AnimatePresence, motion, useInView } from "framer-motion";
 import {
-  Activity, AlertTriangle, ArrowLeft, ArrowUpRight, Bot, Brain, Check,
-  ChevronRight, CircleHelp, Clock3, Database, FileSearch,
-  FileText, LayoutDashboard, LockKeyhole, Menu,
+  Activity, AlertTriangle, ArrowLeft, ArrowLeftRight, ArrowUpRight,
+  Bot, Brain, Check, ChevronRight, CircleHelp, Clock3, Database,
+  FileSearch, FileText, LayoutDashboard, LockKeyhole, Menu,
   MoreHorizontal, Plus, RefreshCw, Search, Send, Shield,
   ShieldAlert, ShieldCheck, Sparkles, TrendingUp, Upload, X
 } from "lucide-react";
 import { RiskShield3D } from "./components/RiskShield3D";
+import { MemoryChip } from "./components/MemoryChip";
+import { ChatCompare } from "./components/ChatCompare";
 import { SceneBackground } from "./components/SceneBackground";
 import { LandingPage } from "./components/LandingPage";
 import "./App.css";
@@ -146,9 +148,9 @@ const navigation = [
   { id: "documents",  label: "Documents",      icon: FileText        },
   { id: "findings",   label: "Risk findings",  icon: ShieldAlert     },
   { id: "controls",   label: "Controls",       icon: ShieldCheck     },
-  { id: "assistant",  label: "AI assistant",   icon: Bot             },
-  { id: "memory",     label: "Risk memory",    icon: Database        }
-];
+  { id: "assistant",  label: "AI assistant",        icon: Bot             },
+  { id: "comparison", label: "Compare responses",  icon: ArrowLeftRight  },
+  { id: "memory",     label: "Risk memory",         icon: Database        }];
 
 /* ─── Animation variants ─── */
 const pageVariants = {
@@ -664,12 +666,11 @@ function App() {
                             <Database size={11} />
                             {message.memoriesUsed.length} memory record{message.memoriesUsed.length !== 1 ? "s" : ""} used
                           </div>
-                          {message.memoriesUsed.map(m => (
-                            <div key={m.id} className="memory-ref">
-                              <span className="memory-ref-id">{m.id}</span>
-                              <span className="memory-ref-text">{m.text}</span>
-                            </div>
-                          ))}
+                          <div className="memory-chips">
+  {message.memoriesUsed.map(m => (
+    <MemoryChip key={m.id} memory={m} />
+  ))}
+</div>
                         </div>
                     )}
                   </div>
@@ -854,8 +855,11 @@ function App() {
               {page === "documents" && renderDocuments()}
               {page === "findings"  && renderFindings()}
               {page === "controls"  && renderControls()}
-              {page === "assistant" && renderAssistant()}
-              {page === "memory"    && renderMemory()}
+              {page === "assistant"  && renderAssistant()}
+{page === "comparison" && (
+  <ChatCompare />
+)}
+{page === "memory"     && renderMemory()}
             </motion.div>
           </AnimatePresence>
         </div>
