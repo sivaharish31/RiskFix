@@ -218,4 +218,145 @@ class DocumentServiceTest {
         assertThat(result.findingsExtracted()).isZero();
         verify(findingRepository, never()).save(any());
     }
+
+    // ── Year-guard tests (Issue #28) ──────────────────────────────────────────
+
+    private Finding existingFinding(int auditYear, String status, String severity) {
+        return Finding.builder().id(10L).code("FIND-001").title("T").description("Old desc")
+                .severity(FindingSeverity.valueOf(severity))
+                .status(FindingStatus.valueOf(status))
+                .auditYear(auditYear).demoData(false).build();
+    }
+
+    private void stubUploadWithFinding(Finding existing, ExtractedFinding incoming) {
+        savedDoc();
+        when(textExtractionService.extractText(any())).thenReturn("x".repeat(300));
+        when(findingRepository.findByCode("FIND-001")).thenReturn(Optional.of(existing));
+        when(findingRepository.save(any())).thenReturn(existing);
+        when(aiMemoryClient.extract(any())).thenReturn(
+                Optional.of(new AiExtractResponse(List.of(incoming), List.of(), List.of())));
+        when(aiMemoryClient.retain(any())).thenReturn(Optional.of(new AiRetainResponse(1, List.of())));
+    }
+
+    @Test
+    void newerDocumentAppliesStatusYearAndSeverity() {
+        Finding existing = existingFinding(2024, "OPEN", "LOW");
+        ExtractedFinding incoming = new ExtractedFinding(
+                "FIND-001", "T", "Desc", "HIGH", "REMEDIATED", 2025, "AC-01");
+        stubUploadWithFinding(existing, incoming);
+
+        documentService.uploadDocument(pdf());
+
+        assertThat(existing.getStatus()).isEqualTo(FindingStatus.REMEDIATED);
+        assertThat(existing.getAuditYear()).isEqualTo(2025);
+        assertThat(existing.getSeverity()).isEqualTo(FindingSeverity.HIGH);
+    }
+
+    @Test
+    void olderDocumentDoesNotOverwriteStatusYearOrSeverity() {
+        // existing: REMEDIATED/HIGH/2025 — incoming: OPEN/LOW/2024 (older)
+        Finding existing = existingFinding(2025, "REMEDIATED", "HIGH");
+        ExtractedFinding incoming = new ExtractedFinding(
+                "FIND-001", "T", "Updated desc", "LOW", "OPEN", 2024, "AC-01");
+        stubUploadWithFinding(existing, incoming);
+
+        documentService.uploadDocument(pdf());
+
+        assertThat(existing.getStatus()).isEqualTo(FindingStatus.REMEDIATED);
+        assertThat(existing.getAuditYear()).isEqualTo(2025);
+        assertThat(existing.getSeverity()).isEqualTo(FindingSeverity.HIGH);
+    }
+
+    @Test
+    void equalYearsApplyIncomingValues() {
+        Finding existing = existingFinding(2024, "OPEN", "LOW");
+        ExtractedFinding incoming = new ExtractedFinding(
+                "FIND-001", "T", "Desc", "HIGH", "REMEDIATED", 2024, "AC-01");
+        stubUploadWithFinding(existing, incoming);
+
+        documentService.uploadDocument(pdf());
+
+        assertThat(existing.getStatus()).isEqualTo(FindingStatus.REMEDIATED);
+        assertThat(existing.getSeverity()).isEqualTo(FindingSeverity.HIGH);
+    }
+
+    @Test
+    void incomingNullYearAppliesValues() {
+        Finding existing = existingFinding(2025, "OPEN", "LOW");
+        ExtractedFinding incoming = new ExtractedFinding(
+                "FIND-001", "T", "Desc", "HIGH", "REMEDIATED", null, "AC-01");
+        stubUploadWithFinding(existing, incoming);
+
+        documentService.uploadDocument(pdf());
+
+        // null incoming year → guard does not block; status should update
+        assertThat(existing.getStatus()).isEqualTo(FindingStatus.REMEDIATED);
+        assertThat(existing.getSeverity()).isEqualTo(FindingSeverity.HIGH);
+    }
+
+    @Test
+    void olderDocumentDoesNotOverwriteSeverity() {
+        Finding existing = existingFinding(2025, "REMEDIATED", "HIGH");
+        ExtractedFinding incoming = new ExtractedFinding(
+                "FIND-001", "T", "Desc", "LOW", "OPEN", 2024, "AC-01");
+        stubUploadWithFinding(existing, incoming);
+
+        documentService.uploadDocument(pdf());
+
+        assertThat(existing.getSeverity()).isEqualTo(FindingSeverity.HIGH);
+    }
+
+    @Test
+    void olderDocumentCanStillUpdateDescription() {
+        Finding existing = existingFinding(2025, "REMEDIATED", "HIGH");
+        ExtractedFinding incoming = new ExtractedFinding(
+                "FIND-001", "T", "New description from older doc", "LOW", "OPEN", 2024, "AC-01");
+        stubUploadWithFinding(existing, incoming);
+
+        documentService.uploadDocument(pdf());
+
+        // Description updates even when status/year/severity are blocked
+        assertThat(existing.getDescription()).isEqualTo("New description from older doc");
+        // Status unchanged
+        assertThat(existing.getStatus()).isEqualTo(FindingStatus.REMEDIATED);
+    }
+
+    @Test
+    void olderDocumentDoesNotOverwriteSourceDocument() {
+        // existing finding from 2025 doc; older 2024 doc re-uploaded
+        // sourceDocument should still point to the 2025 doc after the upload
+        Document newerDoc = Document.builder().id(99L).filename("2025-report.pdf")
+                .uploadedAt(Instant.now()).status(DocumentStatus.PROCESSED).demoData(false).build();
+        Finding existing = Finding.builder().id(10L).code("FIND-001").title("T").description("D")
+                .severity(FindingSeverity.HIGH).status(FindingStatus.REMEDIATED)
+                .auditYear(2025).sourceDocument(newerDoc).demoData(false).build();
+        ExtractedFinding incoming = new ExtractedFinding(
+                "FIND-001", "T", "Updated desc", "LOW", "OPEN", 2024, "AC-01");
+        stubUploadWithFinding(existing, incoming);
+
+        documentService.uploadDocument(pdf());
+
+        // sourceDocument must still point to newerDoc, not the re-uploaded 2024 doc
+        assertThat(existing.getSourceDocument()).isEqualTo(newerDoc);
+        // status/year/severity unchanged
+        assertThat(existing.getStatus()).isEqualTo(FindingStatus.REMEDIATED);
+        assertThat(existing.getAuditYear()).isEqualTo(2025);
+    }
+
+    @Test
+    void storedNullYearAppliesIncomingValues() {
+        // when stored auditYear is null, the guard must NOT fire — values should apply
+        Finding existing = Finding.builder().id(10L).code("FIND-001").title("T").description("D")
+                .severity(FindingSeverity.LOW).status(FindingStatus.OPEN)
+                .auditYear(null).demoData(false).build();
+        ExtractedFinding incoming = new ExtractedFinding(
+                "FIND-001", "T", "Desc", "HIGH", "REMEDIATED", 2024, "AC-01");
+        stubUploadWithFinding(existing, incoming);
+
+        documentService.uploadDocument(pdf());
+
+        assertThat(existing.getStatus()).isEqualTo(FindingStatus.REMEDIATED);
+        assertThat(existing.getAuditYear()).isEqualTo(2024);
+        assertThat(existing.getSeverity()).isEqualTo(FindingSeverity.HIGH);
+    }
 }

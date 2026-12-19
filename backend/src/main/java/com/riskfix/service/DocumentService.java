@@ -97,15 +97,26 @@ public class DocumentService {
                 Finding f;
                 if (existing.isPresent()) {
                     f = existing.get();
-                    // Only overwrite what THIS document actually states. A remediation
-                    // report gives status but no severity, so a null severity must keep
-                    // the severity the original audit established, not wipe it.
-                    if (ef.getSeverity() != null) f.setSeverity(FindingSeverity.valueOf(ef.getSeverity()));
-                    if (ef.getStatus() != null) f.setStatus(FindingStatus.valueOf(ef.getStatus()));
+                    // Only apply status/severity/year from a document if it is not older
+                    // than what is already recorded. A remediation report uploaded after
+                    // an audit must not roll the finding back to OPEN/2024.
+                    boolean incomingIsOlder = ef.getAuditYear() != null
+                            && f.getAuditYear() != null
+                            && ef.getAuditYear() < f.getAuditYear();
+                    if (incomingIsOlder) {
+                        log.info("Finding {} recognised but document describes {} which is older than recorded {}; skipping status/year/severity/sourceDocument update",
+                                ef.getCode(), ef.getAuditYear(), f.getAuditYear());
+                    } else {
+                        // Only overwrite what THIS document actually states. A remediation
+                        // report gives status but no severity, so a null severity must keep
+                        // the severity the original audit established, not wipe it.
+                        if (ef.getSeverity() != null) f.setSeverity(FindingSeverity.valueOf(ef.getSeverity()));
+                        if (ef.getStatus() != null) f.setStatus(FindingStatus.valueOf(ef.getStatus()));
+                        if (ef.getAuditYear() != null) f.setAuditYear(ef.getAuditYear());
+                        f.setSourceDocument(doc);
+                    }
                     if (ef.getDescription() != null) f.setDescription(ef.getDescription());
-                    if (ef.getAuditYear() != null) f.setAuditYear(ef.getAuditYear());
                     if (ef.getControlCode() != null) f.setControlCode(ef.getControlCode());
-                    f.setSourceDocument(doc);
                     f = findingRepository.save(f);
                     log.info("Updated finding {}", ef.getCode());
                 } else {
