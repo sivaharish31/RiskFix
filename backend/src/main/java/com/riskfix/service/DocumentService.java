@@ -122,19 +122,20 @@ public class DocumentService {
                     f = findingRepository.save(f);
                     log.info("Updated finding {}", ef.getCode());
                 } else {
-                    // severity and status are NOT NULL columns, so a brand-new finding
-                    // needs both. Skipping loudly beats a constraint violation that
-                    // would fail the whole upload.
-                    if (ef.getSeverity() == null || ef.getStatus() == null) {
-                        log.warn("Skipping new finding {} \u2014 document states no severity/status, "
+                    // A new finding needs at least a status; severity is nullable so a
+                    // remediation-first upload can land the finding with null severity.
+                    if (ef.getStatus() == null) {
+                        log.warn("Skipping new finding {} \u2014 document states no status, "
                                 + "and no earlier audit recorded this code", ef.getCode());
                         continue;
                     }
+                    FindingSeverity severity = ef.getSeverity() != null
+                            ? FindingSeverity.valueOf(ef.getSeverity()) : null;
                     f = findingRepository.save(Finding.builder()
                             .code(ef.getCode())
                             .title(ef.getTitle())
                             .description(ef.getDescription())
-                            .severity(FindingSeverity.valueOf(ef.getSeverity()))
+                            .severity(severity)
                             .status(FindingStatus.valueOf(ef.getStatus()))
                             .auditYear(ef.getAuditYear())
                             .controlCode(ef.getControlCode())
