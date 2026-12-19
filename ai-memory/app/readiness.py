@@ -165,15 +165,19 @@ def _gap_for(entry: Any) -> str:
     return _GAP_TEXT.get(entry.evidenceStatus, "Remediation has never been independently verified.")
 
 
-def _raise_to_risk_floor(controls: list[ReadinessControl]) -> None:
-    """Never let reflect rate a control safer than the risk module does.
+def _align_with_risk_module(controls: list[ReadinessControl]) -> None:
+    """Where the risk module has assessed a control, its level is the level.
 
     reflect is not stable: one run rated AC-01 MEDIUM and the next rated it LOW while the
     risk screen, built from the same bank, still said its verification was 14 months old
     and the control had failed again. Two screens disagreeing about one control is the
     one thing a compliance tool cannot do on stage. The risk module is deterministic, so
-    its level is the floor. reflect may rate a control worse than the floor, never better,
-    and when we raise a level we also replace the evidence gap with the module's own.
+    its level wins in BOTH directions. This started as a floor (reflect could not rate a
+    control safer), but a second run on an unchanged bank then rated AC-01 HIGH while the
+    risk screen said MEDIUM, so a ceiling is needed too. reflect still writes the assessment
+    text; only the level and the evidence gap come from the module, because those are the
+    two facts the risk screen also shows. Controls the module has not assessed keep
+    reflect's level.
     """
     try:
         at_risk = assess_remediation_risk().atRisk
@@ -187,9 +191,9 @@ def _raise_to_risk_floor(controls: list[ReadinessControl]) -> None:
             worst_by_control[entry.controlCode] = entry
     for control in controls:
         floor = worst_by_control.get(control.controlCode)
-        if floor and _LEVEL_ORDER[floor.riskLevel] < _LEVEL_ORDER[control.riskLevel]:
+        if floor and floor.riskLevel != control.riskLevel:
             log.info(
-                "Readiness: raising %s from %s to %s to match the risk module",
+                "Readiness: setting %s from %s to %s to match the risk module",
                 control.controlCode, control.riskLevel.value, floor.riskLevel.value,
             )
             control.riskLevel = floor.riskLevel
@@ -357,7 +361,7 @@ def build_readiness(target_year: int) -> ReadinessResponse:
             )
         )
 
-    _raise_to_risk_floor(controls)
+    _align_with_risk_module(controls)
     gap = _fill_coverage_gaps({c.controlCode for c in controls}, recurrence, patterns)
     complete = gap is not None and rec is not None
     if gap:
