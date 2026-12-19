@@ -320,4 +320,43 @@ class DocumentServiceTest {
         // Status unchanged
         assertThat(existing.getStatus()).isEqualTo(FindingStatus.REMEDIATED);
     }
+
+    @Test
+    void olderDocumentDoesNotOverwriteSourceDocument() {
+        // existing finding from 2025 doc; older 2024 doc re-uploaded
+        // sourceDocument should still point to the 2025 doc after the upload
+        Document newerDoc = Document.builder().id(99L).filename("2025-report.pdf")
+                .uploadedAt(Instant.now()).status(DocumentStatus.PROCESSED).demoData(false).build();
+        Finding existing = Finding.builder().id(10L).code("FIND-001").title("T").description("D")
+                .severity(FindingSeverity.HIGH).status(FindingStatus.REMEDIATED)
+                .auditYear(2025).sourceDocument(newerDoc).demoData(false).build();
+        ExtractedFinding incoming = new ExtractedFinding(
+                "FIND-001", "T", "Updated desc", "LOW", "OPEN", 2024, "AC-01");
+        stubUploadWithFinding(existing, incoming);
+
+        documentService.uploadDocument(pdf());
+
+        // sourceDocument must still point to newerDoc, not the re-uploaded 2024 doc
+        assertThat(existing.getSourceDocument()).isEqualTo(newerDoc);
+        // status/year/severity unchanged
+        assertThat(existing.getStatus()).isEqualTo(FindingStatus.REMEDIATED);
+        assertThat(existing.getAuditYear()).isEqualTo(2025);
+    }
+
+    @Test
+    void storedNullYearAppliesIncomingValues() {
+        // when stored auditYear is null, the guard must NOT fire — values should apply
+        Finding existing = Finding.builder().id(10L).code("FIND-001").title("T").description("D")
+                .severity(FindingSeverity.LOW).status(FindingStatus.OPEN)
+                .auditYear(null).demoData(false).build();
+        ExtractedFinding incoming = new ExtractedFinding(
+                "FIND-001", "T", "Desc", "HIGH", "REMEDIATED", 2024, "AC-01");
+        stubUploadWithFinding(existing, incoming);
+
+        documentService.uploadDocument(pdf());
+
+        assertThat(existing.getStatus()).isEqualTo(FindingStatus.REMEDIATED);
+        assertThat(existing.getAuditYear()).isEqualTo(2024);
+        assertThat(existing.getSeverity()).isEqualTo(FindingSeverity.HIGH);
+    }
 }
