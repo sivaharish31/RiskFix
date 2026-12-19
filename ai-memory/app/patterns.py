@@ -137,10 +137,17 @@ def evidence_by_control(
         control = _tag_value(item, "control:")
         if not control:
             continue
-        status = next(
-            (st for st in (*_UNSUPPORTED, EvidenceStatus.VERIFIED) if _status_in(item.text, st)),
-            None,
-        )
+        # The tag is what the document stated; the text scan is the fallback for banks
+        # built before the tag existed. Hindsight rewrites retained text into its own
+        # facts and can drop the status word, so a 2027 "verified" can vanish from the
+        # text while the tag survives.
+        tagged = _tag_value(item, "evidence:")
+        status = next((st for st in EvidenceStatus if st.value == tagged), None) if tagged else None
+        if status is None:
+            status = next(
+                (st for st in (*_UNSUPPORTED, EvidenceStatus.VERIFIED) if _status_in(item.text, st)),
+                None,
+            )
         if status is None:
             continue
         year = item.createdAt.year

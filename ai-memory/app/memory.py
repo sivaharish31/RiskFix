@@ -163,11 +163,16 @@ def build_tags(
     control_code: str | None = None,
     audit_year: int | None = None,
     kind: str | None = None,
+    evidence_status: str | None = None,
 ) -> list[str]:
     """Build the tag list for a memory.
 
     `kind` is our own classification: finding | remediation | evidence | policy.
     It is ours, not Hindsight's — Hindsight derives its own fact type.
+
+    `evidence_status` is the verification state the document stated. Hindsight rewrites
+    retained text into its own facts and can drop the status word ("verified"), but it
+    copies tags onto every fact it derives, so the status is carried as a tag too.
     """
     tags = [settings.demo_tag]
     if finding_code:
@@ -178,6 +183,8 @@ def build_tags(
         tags.append(f"year:{audit_year}")
     if kind:
         tags.append(f"kind:{kind}")
+    if evidence_status:
+        tags.append(f"evidence:{evidence_status}")
     return tags
 
 
