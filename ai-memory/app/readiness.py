@@ -165,6 +165,37 @@ def _gap_for(entry: Any) -> str:
     return _GAP_TEXT.get(entry.evidenceStatus, "Remediation has never been independently verified.")
 
 
+def _raise_to_risk_floor(controls: list[ReadinessControl]) -> None:
+    """Never let reflect rate a control safer than the risk module does.
+
+    reflect is not stable: one run rated AC-01 MEDIUM and the next rated it LOW while the
+    risk screen, built from the same bank, still said its verification was 14 months old
+    and the control had failed again. Two screens disagreeing about one control is the
+    one thing a compliance tool cannot do on stage. The risk module is deterministic, so
+    its level is the floor. reflect may rate a control worse than the floor, never better,
+    and when we raise a level we also replace the evidence gap with the module's own.
+    """
+    try:
+        at_risk = assess_remediation_risk().atRisk
+    except Exception:  # noqa: BLE001
+        log.exception("Risk floor unavailable; readiness levels left as reflect gave them")
+        return
+    worst_by_control: dict[str, Any] = {}
+    for entry in at_risk:
+        current = worst_by_control.get(entry.controlCode)
+        if current is None or _LEVEL_ORDER[entry.riskLevel] < _LEVEL_ORDER[current.riskLevel]:
+            worst_by_control[entry.controlCode] = entry
+    for control in controls:
+        floor = worst_by_control.get(control.controlCode)
+        if floor and _LEVEL_ORDER[floor.riskLevel] < _LEVEL_ORDER[control.riskLevel]:
+            log.info(
+                "Readiness: raising %s from %s to %s to match the risk module",
+                control.controlCode, control.riskLevel.value, floor.riskLevel.value,
+            )
+            control.riskLevel = floor.riskLevel
+            control.evidenceGap = _gap_for(floor)
+
+
 def _fill_coverage_gaps(
     present: set[str],
     flags: dict[str, bool],
@@ -326,6 +357,7 @@ def build_readiness(target_year: int) -> ReadinessResponse:
             )
         )
 
+    _raise_to_risk_floor(controls)
     gap = _fill_coverage_gaps({c.controlCode for c in controls}, recurrence, patterns)
     complete = gap is not None and rec is not None
     if gap:

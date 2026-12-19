@@ -13,6 +13,7 @@ Design notes that matter for the score:
 from __future__ import annotations
 
 import logging
+import re
 from datetime import datetime, timezone
 
 from .config import settings
@@ -41,6 +42,22 @@ def _audit_period_end(audit_year: int | None) -> datetime | None:
     if not audit_year or audit_year < 1990 or audit_year > 2100:
         return None
     return datetime(audit_year, 12, 31, tzinfo=timezone.utc)
+
+
+def _document_period(request: RetainRequest) -> datetime | None:
+    """The audit period a document belongs to, for memories that carry no date of their own.
+
+    A control or an evidence note often states no date. Left alone, Hindsight stamps it
+    with today, so the mental model reports a 2024 control as "verified as of today" and
+    contradicts the risk module. The latest audit year among the document's findings is
+    the best evidence of its period; failing that, a year in the filename (for example
+    nexora-audit-2024.pdf). With neither, return None rather than guess.
+    """
+    years = [f.auditYear for f in request.findings if f.auditYear]
+    if years:
+        return _audit_period_end(max(years))
+    match = re.search(r"(?<!\d)(19[9]\d|20\d\d)(?!\d)", request.filename or "")
+    return _audit_period_end(int(match.group(1))) if match else None
 
 
 def _finding_sentence(finding: ExtractedFinding) -> str:
@@ -109,6 +126,7 @@ def retain_document(request: RetainRequest) -> RetainResponse:
 
     memory_ids: list[str] = []
     doc_ref = document_ref(request.filename)
+    period = _document_period(request)
 
     for finding in request.findings:
         memory_id = retain_memory(
@@ -146,7 +164,7 @@ def retain_document(request: RetainRequest) -> RetainResponse:
             },
             document_id=f"{doc_ref}:control:{control.code}",
             context=f"Control definition extracted from {request.filename}",
-            timestamp=control.lastReviewedAt,
+            timestamp=control.lastReviewedAt or period,
         )
         if memory_id:
             memory_ids.append(memory_id)
@@ -173,7 +191,7 @@ def retain_document(request: RetainRequest) -> RetainResponse:
             },
             document_id=f"{doc_ref}:evidence:{evidence_key}",
             context=f"Evidence observation extracted from {request.filename}",
-            timestamp=evidence.observedAt,
+            timestamp=evidence.observedAt or period,
         )
         if memory_id:
             memory_ids.append(memory_id)
