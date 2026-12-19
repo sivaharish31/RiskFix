@@ -37,10 +37,12 @@ public class ChatController {
         List<FindingDto> findings = findingService.getAllFindings();
         List<ControlDto> controls = controlService.getAllControls();
 
+        // null and true both mean "use memory"; only explicit false disables it
+        boolean resolvedUseMemory = !Boolean.FALSE.equals(request.useMemory());
         AiAnswerRequest aiReq = new AiAnswerRequest(
                 request.question(),
                 new AiAnswerRecords(findings, controls),
-                null
+                resolvedUseMemory
         );
 
         Optional<AiAnswerResponse> resp = aiMemoryClient.answer(aiReq);

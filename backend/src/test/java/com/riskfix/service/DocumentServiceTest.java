@@ -427,4 +427,78 @@ class DocumentServiceTest {
         assertThat(existing.getAuditYear()).isEqualTo(2024);
         assertThat(existing.getSeverity()).isEqualTo(FindingSeverity.HIGH);
     }
+
+    // ── Older-document null-severity exception tests (Fix 1) ──────────────────
+
+    @Test
+    void olderDocumentFillsNullSeverityWhenNotYetSet() {
+        // 2025 remediation arrives first (severity null); then 2024 audit fills severity
+        Finding existing = Finding.builder().id(10L).code("FIND-001").title("T").description("D")
+                .severity(null).status(FindingStatus.REMEDIATED)
+                .auditYear(2025).demoData(false).build();
+        ExtractedFinding incoming = new ExtractedFinding(
+                "FIND-001", "T", "Desc", "HIGH", "OPEN", 2024, "AC-01");
+        stubUploadWithFinding(existing, incoming);
+
+        documentService.uploadDocument(pdf());
+
+        // severity was null; 2024 audit fills it
+        assertThat(existing.getSeverity()).isEqualTo(FindingSeverity.HIGH);
+        // status/year stay at the 2025 remediation values
+        assertThat(existing.getStatus()).isEqualTo(FindingStatus.REMEDIATED);
+        assertThat(existing.getAuditYear()).isEqualTo(2025);
+    }
+
+    @Test
+    void olderDocumentDoesNotOverwriteExistingSeverity() {
+        // 2025 audit already set severity HIGH; 2024 audit with LOW must not overwrite
+        Finding existing = Finding.builder().id(10L).code("FIND-001").title("T").description("D")
+                .severity(FindingSeverity.HIGH).status(FindingStatus.REMEDIATED)
+                .auditYear(2025).demoData(false).build();
+        ExtractedFinding incoming = new ExtractedFinding(
+                "FIND-001", "T", "Desc", "LOW", "OPEN", 2024, "AC-01");
+        stubUploadWithFinding(existing, incoming);
+
+        documentService.uploadDocument(pdf());
+
+        // existing severity preserved
+        assertThat(existing.getSeverity()).isEqualTo(FindingSeverity.HIGH);
+        assertThat(existing.getStatus()).isEqualTo(FindingStatus.REMEDIATED);
+        assertThat(existing.getAuditYear()).isEqualTo(2025);
+    }
+
+    @Test
+    void olderDocumentThreeUploadSequence() {
+        // Simulates the sequence: 2025 remediation (null sev) → 2024 audit → 2026 audit
+        // After step 1: severity null, status REMEDIATED, year 2025
+        // After step 2: severity HIGH (filled), status REMEDIATED, year 2025
+        // After step 3: severity HIGH, status IN_PROGRESS (2026 found new issues), year 2026
+
+        // Step 1 — 2025 remediation, severity null
+        Finding existing = Finding.builder().id(10L).code("FIND-001").title("T").description("D")
+                .severity(null).status(null)
+                .auditYear(null).demoData(false).build();
+
+        // simulate insert from 2025 remediation: status REMEDIATED, year 2025, severity null
+        existing.setStatus(FindingStatus.REMEDIATED);
+        existing.setAuditYear(2025);
+
+        // Step 2 — older 2024 audit arrives: severity HIGH, status OPEN
+        stubUploadWithFinding(existing, new ExtractedFinding(
+                "FIND-001", "T", "Audit 2024 desc", "HIGH", "OPEN", 2024, "AC-01"));
+        documentService.uploadDocument(pdf());
+
+        assertThat(existing.getSeverity()).isEqualTo(FindingSeverity.HIGH);  // filled
+        assertThat(existing.getStatus()).isEqualTo(FindingStatus.REMEDIATED); // unchanged
+        assertThat(existing.getAuditYear()).isEqualTo(2025);                  // unchanged
+
+        // Step 3 — newer 2026 audit arrives: severity CRITICAL, status IN_PROGRESS
+        stubUploadWithFinding(existing, new ExtractedFinding(
+                "FIND-001", "T", "Audit 2026 desc", "CRITICAL", "IN_PROGRESS", 2026, "AC-01"));
+        documentService.uploadDocument(pdf());
+
+        assertThat(existing.getSeverity()).isEqualTo(FindingSeverity.CRITICAL); // updated by newer
+        assertThat(existing.getStatus()).isEqualTo(FindingStatus.IN_PROGRESS);  // updated by newer
+        assertThat(existing.getAuditYear()).isEqualTo(2026);                     // updated by newer
+    }
 }

@@ -73,13 +73,38 @@ class PatternControllerTest {
     }
 
     @Test
-    void recurringEndpointWhenAiDownReturnsEmptyPatterns() throws Exception {
+    void recurringEndpointWhenAiDownReturnsEmptyPatternsWithNullGeneratedAt() throws Exception {
         when(aiMemoryClient.getRecurringPatterns()).thenReturn(Optional.empty());
 
         mvc.perform(get("/api/patterns/recurring"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.patterns").isArray())
                 .andExpect(jsonPath("$.patterns").isEmpty())
-                .andExpect(jsonPath("$.controlsWithFindings").value(0));
+                .andExpect(jsonPath("$.controlsWithFindings").value(0))
+                .andExpect(jsonPath("$.generatedAt").value(org.hamcrest.Matchers.nullValue()));
+    }
+
+    @Test
+    void recurringEndpointWhenAiRespondsHasNonNullGeneratedAt() throws Exception {
+        AiRecurringResponse aiResp = new AiRecurringResponse(
+                List.of(), List.of(), 0);
+        when(aiMemoryClient.getRecurringPatterns()).thenReturn(Optional.of(aiResp));
+
+        mvc.perform(get("/api/patterns/recurring"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.generatedAt").isNotEmpty());
+    }
+
+    @Test
+    void recurringEndpointGenuinelyEmptyResultIsDistinguishableFromAiDown() throws Exception {
+        // Genuine empty: AI responds with 0 patterns → generatedAt is non-null
+        AiRecurringResponse empty = new AiRecurringResponse(List.of(), List.of(), 0);
+        when(aiMemoryClient.getRecurringPatterns()).thenReturn(Optional.of(empty));
+
+        mvc.perform(get("/api/patterns/recurring"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.patterns").isEmpty())
+                .andExpect(jsonPath("$.generatedAt").isNotEmpty());
+        // Compare with AI-down: same empty patterns but generatedAt would be null
     }
 }

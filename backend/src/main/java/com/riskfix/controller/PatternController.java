@@ -9,6 +9,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
@@ -35,10 +36,11 @@ public class PatternController {
                     return new RecurringResponseDto(
                             enriched,
                             aiResp.getAuditYearsCovered() != null ? aiResp.getAuditYearsCovered() : List.of(),
-                            aiResp.getControlsWithFindings() != null ? aiResp.getControlsWithFindings() : 0
+                            aiResp.getControlsWithFindings() != null ? aiResp.getControlsWithFindings() : 0,
+                            Instant.now().toString()
                     );
                 })
-                .orElse(new RecurringResponseDto(List.of(), List.of(), 0));
+                .orElse(new RecurringResponseDto(List.of(), List.of(), 0, null));
     }
 
     private RecurringFindingDto toDto(AiRecurringFinding ai) {

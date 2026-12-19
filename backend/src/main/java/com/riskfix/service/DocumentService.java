@@ -107,7 +107,15 @@ public class DocumentService {
                             && f.getAuditYear() != null
                             && ef.getAuditYear() < f.getAuditYear();
                     if (incomingIsOlder) {
-                        log.info("Finding {} recognised but document describes {} which is older than recorded {}; skipping status/year/severity/sourceDocument update",
+                        // An older document must not roll back status, year, or sourceDocument.
+                        // Exception: if the existing finding has no severity yet (a remediation
+                        // report arrived before the audit), the older audit document may fill it.
+                        if (f.getSeverity() == null && ef.getSeverity() != null) {
+                            f.setSeverity(FindingSeverity.valueOf(ef.getSeverity()));
+                            log.info("Finding {} older document fills previously null severity: {}",
+                                    ef.getCode(), ef.getSeverity());
+                        }
+                        log.info("Finding {} older document ({}) preserved; recorded year {}; status/year/sourceDocument unchanged",
                                 ef.getCode(), ef.getAuditYear(), f.getAuditYear());
                     } else {
                         // Only overwrite what THIS document actually states. A remediation
