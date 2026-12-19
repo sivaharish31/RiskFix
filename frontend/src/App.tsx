@@ -1380,7 +1380,7 @@ const [dataMode, setDataMode] = useState<"loading" | "api" | "demo">("loading");
       ? "System connected"
       : "Demo environment"}
 </div>
-            <button className="icon-btn" title="Refresh" onClick={() => window.location.reload()}><RefreshCw size={17} /></button>
+            <button className="icon-btn" title="Refresh" onClick={() => { void refetchData(); if (page === "remediation") loadRemediation(); else if (page === "readiness") loadReadiness(); else if (page === "memory") loadMentalModel(); }}><RefreshCw size={17} /></button>
             <div className="top-avatar">RF</div>
           </div>
         </header>
