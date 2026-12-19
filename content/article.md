@@ -42,6 +42,11 @@ The split that matters most is the one between MySQL and Hindsight. MySQL holds 
 time*. A compliance agent that conflates those two will confidently tell you a control is
 fine because somebody once wrote down that they fixed it.
 
+Everything in this post runs on demo data: a fictional company, Nexora Technologies, and
+three fictional documents (a 2024 audit, a 2025 remediation report and a 2026 audit). The demo
+ran locally on an embedded H2 database; MySQL is the default datasource and was verified
+separately. Nothing here is real audit evidence.
+
 ## The part that broke: memory without time
 
 Here is the pipeline. A document comes in, Gemini extracts structured findings, controls
@@ -156,6 +161,59 @@ from both halves at once — that the 2024 finding exists, that it is remediated
 control's evidence is verified, *and* that a later related finding is still open. The last
 clause is the one that only exists because of memory: that finding is not in the records
 block at all. It came back from recall.
+
+## Claimed is not verified
+
+The most useful thing the memory made visible is a gap that no single document shows.
+
+In the 2025 remediation report, the backup restoration finding (FIND-002) reads as progress:
+the testing procedure was rewritten and approved in March 2025. But the same report says the
+first restoration test under that procedure had never been evidenced to internal audit, and the
+test log was never provided. The remediation was *claimed*. It was never *verified*. In 2026
+the same control failed again as a new finding, FIND-007, and its severity was raised from HIGH
+to CRITICAL because it was a repeat.
+
+Read in isolation, the 2025 report is reassuring. Read alongside the other two, it is a
+warning that arrived a year early. So the remediation-risk screen scores exactly that
+situation: a finding that carries a remediation, whose supporting evidence is missing or
+pending, or whose last verification has gone stale.
+
+The score is not asked of a model. It is computed from the retained memories and the evidence
+state by a fixed table, and the one-sentence reason shown beside each score is assembled from
+those same facts with no model call, so there is nothing to invent. A compliance tool that
+publishes a prediction because a model was told to make one is a liability. The same rule
+sets a floor under the readiness briefing: the briefing is written with Hindsight's `reflect`,
+and `reflect` can rate a control worse than the deterministic score but never better, because it
+is not stable from one run to the next.
+
+## Memory on, memory off
+
+Claims about memory are easy to make and hard to see, so the product shows it. The compare
+screen asks the same question twice: once with recall, once without. The backend calls the AI
+service twice with the same question and the same current records, and only the memory flag
+differs, so the comparison cannot be unfair by accident. The memory-off side answers from the
+current records alone, under the same prompt rules. What changes on screen is the memory
+itself: no recalled memories on one side, and on the other the cited memories rendered as
+chips, each one opening its full text, date, type and source document. Showing the exact
+memories an answer used is what turns "the agent remembers" from a claim into something an
+auditor can check.
+
+## How Hindsight is used
+
+Four operations carry the product, and each earns its place:
+
+- **retain** writes every finding, remediation action and evidence observation as its own
+  memory, scoped by tags and stamped with the date it actually happened.
+- **recall** answers questions, scoped by those tags, then deduplicated.
+- **reflect** synthesises across the whole bank for the audit-readiness briefing, with each
+  claim traceable to the memories it is based on.
+- **mental model** keeps a self-updating narrative of the organisation's compliance posture.
+  Left alone, it separated claimed remediation from verified remediation without being told to.
+
+The bank is also configured for the job: skeptical and literal, because a remediation *recorded
+as done* is not evidence that it was *independently verified*. The full breakdown, with the tags
+and the measured numbers, is in the
+[README](https://github.com/sivaharish31/RiskFix#how-hindsight-memory-is-used).
 
 ## What I would tell someone starting this
 

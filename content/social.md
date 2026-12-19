@@ -75,15 +75,3 @@ finding code against the same control.
 
 Code and the full reasoning are in the post. Happy to answer questions.
 ```
-
----
-
-## Checklist before posting
-
-- [ ] None of the banned words from the content rules (see issue #15), anywhere — title, body, hashtags, image alt text, screenshot filenames
-- [ ] No event-style or education-themed hashtags (see issue #15)
-- [ ] Article is public and linkable (not Google Drive)
-- [ ] Repo link present in the LinkedIn **main post**
-- [ ] Hindsight repo link in the **first comment**
-- [ ] Code.in tagged
-- [ ] Reddit submitted as a **Link** post
