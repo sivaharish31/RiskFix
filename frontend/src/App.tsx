@@ -373,29 +373,26 @@ const [dataMode, setDataMode] = useState<"loading" | "api" | "demo">("loading");
       const responses = await Promise.all([
         fetch(`${API}/api/findings`),
         fetch(`${API}/api/documents`),
-        fetch(`${API}/api/controls`),
-        fetch(`${API}/api/memory/recent?limit=20`)
+        fetch(`${API}/api/controls`)
       ]);
 
       if (responses.some(response => !response.ok)) {
         throw new Error("One or more API requests failed");
       }
 
-      const [f, d, c, m] = await Promise.all(
+      const [f, d, c] = await Promise.all(
         responses.map(response => response.json())
       );
 
       setFindings(Array.isArray(f) ? f : f.findings ?? []);
       setDocuments(Array.isArray(d) ? d : d.documents ?? []);
       setControls(Array.isArray(c) ? c : c.controls ?? []);
-      setMemoryItems(Array.isArray(m) ? m : m.memories ?? []);
 
       setDataMode("api");
     } catch {
       setFindings(demoFindings);
       setDocuments(demoDocuments);
       setControls(demoControls);
-      setMemoryItems([]);
       setDataMode("demo");
     }
   }, []);
@@ -1255,7 +1252,9 @@ const [dataMode, setDataMode] = useState<"loading" | "api" | "demo">("loading");
               <span className="eyebrow">MODEL HISTORY</span>
               <h2>Historical snapshots</h2>
               <p className="muted">
-                snapshots captured when each document was uploaded
+                Snapshots captured when each document was uploaded. Each describes everything
+                in memory at that moment, not only the document named, because memory
+                accumulates and cannot be rewound.
               </p>
             </div>
             <Clock3 size={19} />
