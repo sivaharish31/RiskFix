@@ -58,12 +58,14 @@ public class DocumentService {
 
         // 1. Validate and extract text — may throw, let propagate
         String text = textExtractionService.extractText(file);
+        int pageCount = textExtractionService.extractPageCount(file);
 
         // 2. Save document with UPLOADED status
         Document doc = documentRepository.save(Document.builder()
                 .filename(filename)
                 .uploadedAt(Instant.now())
                 .status(DocumentStatus.UPLOADED)
+                .pageCount(pageCount > 0 ? pageCount : null)
                 .demoData(false)
                 .build());
 

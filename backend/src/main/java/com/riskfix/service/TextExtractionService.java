@@ -64,4 +64,17 @@ public class TextExtractionService {
             );
         }
     }
+
+    public int extractPageCount(MultipartFile file) {
+        String filename = file.getOriginalFilename() != null
+                ? file.getOriginalFilename().toLowerCase() : "";
+        if (filename.endsWith(".pdf")) {
+            try (PDDocument doc = Loader.loadPDF(new RandomAccessReadBuffer(file.getInputStream()))) {
+                return doc.getNumberOfPages();
+            } catch (IOException e) {
+                return 0;
+            }
+        }
+        return 0;
+    }
 }
