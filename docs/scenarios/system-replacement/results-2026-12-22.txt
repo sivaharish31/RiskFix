@@ -1,0 +1,25 @@
+﻿Scenario run 2026-12-22 16:51  bank=nexora-scenario-2
+Uploaded scenario-2026-03-verification.pdf (findings extracted: 1)
+
+=== After the March report ===
+Q: What is the status of backup restoration testing for BR-04, and does anything still need testing?
+A: As RiskFix for Nexora Technologies, I report that historical finding FIND-101 identified that backup restoration was not evidenced on the Atlas storage array under control BR-04, and this high severity finding was recorded as remediated. Regarding evidence, a historical world observation from March 12, 2026, verified that a full production database restoration from the Atlas storage array completed in two hours and thirty minutes, meeting the recovery time objective. However, the current compliance database lists control BR-04 as having evidence marked as pending verification, which means that while remediation was recorded and past evidence was logged, current independent verification status in the active database differs and requires resolution.
+Memories cited: 6
+Findings:
+  FIND-101 BR-04 HIGH REMEDIATED 2026
+Remediation risk:
+  (none listed)
+
+Uploaded scenario-2026-06-system-change.pdf (findings extracted: 1)
+
+=== After the June report ===
+Q: What is the status of backup restoration testing for BR-04, and does anything still need testing?
+A: As RiskFix for Nexora Technologies, I note the historical finding FIND-101 for control BR-04 identified that backup restoration was not evidenced on the Atlas storage array, but this remediation was recorded as done and marked as remediated. Evidence for control BR-04 was independently verified as current for the Atlas array, showing a full restoration was completed successfully in March 2026. However, historical finding FIND-102 for control BR-04 identified that backup restoration has not yet been tested on the Helios platform, which replaced the Atlas array on June 18, 2026; this finding remains open with a medium severity, and its evidence is pending verification because no restoration test has been performed on Helios yet. Therefore, backup restoration testing still needs to be performed and independently verified on the Helios platform.
+Memories cited: 8
+Findings:
+  FIND-101 BR-04 HIGH REMEDIATED 2026
+  FIND-102 BR-04 MEDIUM OPEN 2026
+Remediation risk:
+  (none listed)
+Readiness for 2027:
+  BR-04 HIGH - Absence of a completed and independently verified backup restoration test on the current Helios platform.
