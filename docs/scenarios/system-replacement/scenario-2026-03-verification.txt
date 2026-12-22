@@ -1,0 +1,35 @@
+DEMO DATA - FICTIONAL ORGANISATION - NOT A REAL AUDIT
+
+NEXORA TECHNOLOGIES
+Independent Verification Report - Backup Restoration Testing
+Verification Period: 2 March 2026 - 27 March 2026
+Report Issued: 30 March 2026
+Prepared by: Internal Audit Function
+
+-------------------------------------------------------------------------------
+1. PURPOSE
+
+This report records the independent verification of remediation for the backup
+restoration gap raised as FIND-101, on the Atlas storage array.
+
+-------------------------------------------------------------------------------
+2. VERIFICATION RESULT
+
+FIND-101 - Backup restoration not evidenced on the Atlas storage array
+Severity: HIGH
+Related control: BR-04 (Backup Restoration Testing)
+Status: REMEDIATED
+Evidence: VERIFIED
+
+A full restoration of the production database from the Atlas storage array was
+performed on 12 March 2026 under the observation of Internal Audit. It completed in
+2 hours 30 minutes against the four-hour recovery time objective. The signed test log
+(LOG-2026-03) was provided to Internal Audit. Control BR-04 is assessed as operating
+effectively on the Atlas storage array.
+
+-------------------------------------------------------------------------------
+3. CONTROLS ASSESSED
+
+BR-04  Backup Restoration Testing        - Operating effectively
+
+END OF REPORT - DEMO DATA

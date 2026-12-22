@@ -1,0 +1,35 @@
+DEMO DATA - FICTIONAL ORGANISATION - NOT A REAL AUDIT
+
+NEXORA TECHNOLOGIES
+System Change and Control Impact Report
+Reporting Period: 1 June 2026 - 30 June 2026
+Report Issued: 30 June 2026
+Prepared by: Internal Audit Function
+
+-------------------------------------------------------------------------------
+1. PURPOSE
+
+This report records the impact on key controls of the replacement of the Atlas
+storage array with the Helios platform.
+
+-------------------------------------------------------------------------------
+2. FINDINGS
+
+FIND-102 - Backup restoration not yet tested on the Helios replacement platform
+Severity: MEDIUM
+Related control: BR-04 (Backup Restoration Testing)
+Status: OPEN
+Evidence: PENDING_VERIFICATION
+
+The Atlas storage array was decommissioned on 18 June 2026 and replaced by the Helios
+platform. The restoration test verified in March 2026 (FIND-101, LOG-2026-03) applied
+to the Atlas array only. No restoration test has been performed on Helios. Until one
+is performed and independently verified, control BR-04 on the Helios platform cannot
+be treated as verified.
+
+-------------------------------------------------------------------------------
+3. CONTROLS ASSESSED
+
+BR-04  Backup Restoration Testing (Helios platform)  - Not yet tested
+
+END OF REPORT - DEMO DATA
